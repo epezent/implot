@@ -401,24 +401,17 @@ void BustColorCache(const char* plot_title_id) {
 constexpr float ITEM_HIGHLIGHT_LINE_SCALE = 2.0f;
 constexpr float ITEM_HIGHLIGHT_MARK_SCALE = 1.25f;
 
-// Begins a new item. Returns false if the item should not be plotted.
-bool BeginItem(const char* label_id, const ImPlotSpec& spec, const ImVec4& item_col, ImPlotMarker item_mkr) {
-    ImPlotContext& gp = *GImPlot;
-    IM_ASSERT_USER_ERROR(gp.CurrentPlot != nullptr, "PlotX() needs to be called between BeginPlot() and EndPlot()!");
-    SetupLock();
-    bool just_created;
-    ImPlotItem* item = RegisterOrGetItem(label_id, spec.Flags, &just_created);
-    // set current item
-    gp.CurrentItem = item;
-    ImPlotNextItemData& s = gp.NextItemData;
+// Stages the dimension-independent part of an item (color, visibility, marker, spec, highlight and render flags) into s.
+// Returns false if the item is hidden (s is left untouched). Does not touch plot axes or clip rects, so 3D plots can call it too.
+bool SetupItemSpec(ImPlotItem* item, const ImPlotSpec& spec, const ImVec4& item_col, ImPlotMarker item_mkr, bool just_created, ImPlotLegendFlags legend_flags, ImPlotNextItemData& s) {
     // set/override item color
     if (!IsColorAuto(item_col))
         item->Color = ImGui::ColorConvertFloat4ToU32(item_col);
     else if (just_created)
         item->Color = NextColormapColorU32();
-    if (gp.NextItemData.HasHidden) {
-        if (just_created || gp.NextItemData.HiddenCond == ImGuiCond_Always)
-            item->Show = !gp.NextItemData.Hidden;
+    if (s.HasHidden) {
+        if (just_created || s.HiddenCond == ImGuiCond_Always)
+            item->Show = !s.Hidden;
     }
     // set/override item marker
     if (item_mkr != ImPlotMarker_Invalid) {
@@ -433,49 +426,61 @@ bool BeginItem(const char* label_id, const ImPlotSpec& spec, const ImVec4& item_
         }
     }
     // return false if not shown
-    if (!item->Show) {
+    if (!item->Show)
+        return false;
+    ImVec4 item_color = ImGui::ColorConvertU32ToFloat4(item->Color);
+    // stage next item spec
+    s.Spec = spec;
+    s.Spec.LineColor = IsColorAuto(s.Spec.LineColor) ? item_color : s.Spec.LineColor;
+    s.Spec.FillColor = IsColorAuto(s.Spec.FillColor) ? item_color : s.Spec.FillColor;
+    s.Spec.FillColor.w *= s.Spec.FillAlpha;
+    s.Spec.Marker = item->Marker;
+    s.Spec.MarkerLineColor = IsColorAuto(s.Spec.MarkerLineColor) ? s.Spec.LineColor : s.Spec.MarkerLineColor;
+    s.Spec.MarkerFillColor = IsColorAuto(s.Spec.MarkerFillColor) ? s.Spec.LineColor : s.Spec.MarkerFillColor;
+    s.Spec.MarkerFillColor.w *= s.Spec.FillAlpha;
+    // apply highlight mods
+    if (item->LegendHovered && !ImHasFlag(legend_flags, ImPlotLegendFlags_NoHighlightItem)) {
+        s.Spec.LineWeight *= ITEM_HIGHLIGHT_LINE_SCALE;
+        s.Spec.MarkerSize *= ITEM_HIGHLIGHT_MARK_SCALE;
+        s.Spec.Size *= ITEM_HIGHLIGHT_MARK_SCALE;
+        // TODO: how to highlight fills?
+    }
+    // set render flags
+    s.RenderLine = s.Spec.LineColor.w > 0 && s.Spec.LineWeight > 0;
+    s.RenderFill = s.Spec.FillColor.w > 0;
+    s.RenderMarkerLine = s.Spec.MarkerLineColor.w > 0 && s.Spec.LineWeight > 0;
+    s.RenderMarkerFill = s.Spec.MarkerFillColor.w > 0;
+    s.RenderMarkers = s.Spec.Marker >= 0 && (s.RenderMarkerFill || s.RenderMarkerLine);
+    return true;
+}
+
+// Begins a new item. Returns false if the item should not be plotted.
+bool BeginItem(const char* label_id, const ImPlotSpec& spec, const ImVec4& item_col, ImPlotMarker item_mkr) {
+    ImPlotContext& gp = *GImPlot;
+    IM_ASSERT_USER_ERROR(gp.CurrentPlot != nullptr, "PlotX() needs to be called between BeginPlot() and EndPlot()!");
+    SetupLock();
+    bool just_created;
+    ImPlotItem* item = RegisterOrGetItem(label_id, spec.Flags, &just_created);
+    // set current item
+    gp.CurrentItem = item;
+    // stage the item (color, hidden, marker, spec, highlight, render flags)
+    if (!SetupItemSpec(item, spec, item_col, item_mkr, just_created, gp.CurrentItems->Legend.Flags, gp.NextItemData)) {
         // reset next item data
         gp.NextItemData.Reset();
         gp.PreviousItem = item;
         gp.CurrentItem  = nullptr;
         return false;
     }
-    else {
-        ImVec4 item_color = ImGui::ColorConvertU32ToFloat4(item->Color);
-        // stage next item spec
-        s.Spec = spec;
-        s.Spec.LineColor = IsColorAuto(s.Spec.LineColor) ? item_color : s.Spec.LineColor;
-        s.Spec.FillColor = IsColorAuto(s.Spec.FillColor) ? item_color : s.Spec.FillColor;
-        s.Spec.FillColor.w *= s.Spec.FillAlpha;
-        s.Spec.Marker = item->Marker;
-        s.Spec.MarkerLineColor = IsColorAuto(s.Spec.MarkerLineColor) ? s.Spec.LineColor : s.Spec.MarkerLineColor;
-        s.Spec.MarkerFillColor = IsColorAuto(s.Spec.MarkerFillColor) ? s.Spec.LineColor : s.Spec.MarkerFillColor;
-        s.Spec.MarkerFillColor.w *= s.Spec.FillAlpha;
-        // apply highlight mods
-        if (item->LegendHovered) {
-            if (!ImHasFlag(gp.CurrentItems->Legend.Flags, ImPlotLegendFlags_NoHighlightItem)) {
-                s.Spec.LineWeight *= ITEM_HIGHLIGHT_LINE_SCALE;
-                s.Spec.MarkerSize *= ITEM_HIGHLIGHT_MARK_SCALE;
-                s.Spec.Size *= ITEM_HIGHLIGHT_MARK_SCALE;
-                // TODO: how to highlight fills?
-            }
-            if (!ImHasFlag(gp.CurrentItems->Legend.Flags, ImPlotLegendFlags_NoHighlightAxis)) {
-                if (gp.CurrentPlot->EnabledAxesX() > 1)
-                    gp.CurrentPlot->Axes[gp.CurrentPlot->CurrentX].ColorHiLi = item->Color;
-                if (gp.CurrentPlot->EnabledAxesY() > 1)
-                    gp.CurrentPlot->Axes[gp.CurrentPlot->CurrentY].ColorHiLi = item->Color;
-            }
-        }
-        // set render flags
-        s.RenderLine = s.Spec.LineColor.w > 0 && s.Spec.LineWeight > 0;
-        s.RenderFill = s.Spec.FillColor.w > 0;
-        s.RenderMarkerLine = s.Spec.MarkerLineColor.w > 0 && s.Spec.LineWeight > 0;
-        s.RenderMarkerFill = s.Spec.MarkerFillColor.w > 0;
-        s.RenderMarkers = s.Spec.Marker >= 0 && (s.RenderMarkerFill || s.RenderMarkerLine);
-        // push rendering clip rect
-        PushPlotClipRect();
-        return true;
+    // apply axis highlight
+    if (item->LegendHovered && !ImHasFlag(gp.CurrentItems->Legend.Flags, ImPlotLegendFlags_NoHighlightAxis)) {
+        if (gp.CurrentPlot->EnabledAxesX() > 1)
+            gp.CurrentPlot->Axes[gp.CurrentPlot->CurrentX].ColorHiLi = item->Color;
+        if (gp.CurrentPlot->EnabledAxesY() > 1)
+            gp.CurrentPlot->Axes[gp.CurrentPlot->CurrentY].ColorHiLi = item->Color;
     }
+    // push rendering clip rect
+    PushPlotClipRect();
+    return true;
 }
 
 // Ends an item (call only if BeginItem returns true)
