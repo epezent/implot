@@ -1,0 +1,57 @@
+name: digest
+
+# Builds the demo digest program (.github/digest_implot.cpp) against the base of a pull request and against its head, runs both
+# and fails if any line of the output differs. Meant for changes that move or extract code and must not change what is drawn;
+# a change that is supposed to alter the drawing makes this job fail, and the differing sections say which ones.
+
+on:
+  pull_request:
+
+jobs:
+  Digest:
+    runs-on: ubuntu-22.04
+
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler:
+          - gcc
+          - clang
+
+    steps:
+      - uses: actions/checkout@v3
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - uses: actions/checkout@v3
+        with:
+          repository: ocornut/imgui
+          path: imgui
+
+      - name: Check out the base
+        # The merge base, so that commits that landed on the base branch after the pull request was opened do not show up.
+        run: |
+          base=$(git merge-base ${{ github.event.pull_request.base.sha }} ${{ github.event.pull_request.head.sha }})
+          git worktree add "$RUNNER_TEMP/base" "$base"
+
+      - name: Build the head
+        run: |
+          cmake -DCMAKE_CXX_COMPILER=${{ matrix.compiler == 'gcc' && 'g++' || 'clang++' }} -DCMAKE_C_COMPILER=${{ matrix.compiler }} -DCMAKE_BUILD_TYPE=release -DIMPLOT_BUILD_VERIFY_TOOLS=ON -B build-head -S .github
+          cmake --build build-head --target digest_implot --parallel $(nproc)
+
+      - name: Build the base
+        # The digest program is always the one from the head, built against the sources of the base.
+        run: |
+          cmake -DCMAKE_CXX_COMPILER=${{ matrix.compiler == 'gcc' && 'g++' || 'clang++' }} -DCMAKE_C_COMPILER=${{ matrix.compiler }} -DCMAKE_BUILD_TYPE=release -DIMPLOT_BUILD_VERIFY_TOOLS=ON -DIMPLOT_DIR="$RUNNER_TEMP/base" -B build-base -S .github
+          cmake --build build-base --target digest_implot --parallel $(nproc)
+
+      - name: Run and compare
+        run: |
+          build-base/digest_implot > base.txt
+          build-head/digest_implot > head.txt
+          build-head/digest_implot > head-again.txt
+          echo "Digest of the head, run twice:"
+          diff head.txt head-again.txt || { echo "::error::the digest is not repeatable, so it cannot be compared"; exit 1; }
+          echo "Sections that differ between the base (-) and the head (+):"
+          diff -u base.txt head.txt && echo "none, $(wc -l < head.txt) lines identical"

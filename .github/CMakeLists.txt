@@ -55,7 +55,9 @@ target_include_directories(imgui PUBLIC ../imgui)
 # ImPlot library
 #
 
-file(GLOB SOURCE_CODE ../implot*.*)
+# The ImPlot sources to build, this repository by default. The digest CI job builds the PR base by pointing this at a checkout of it.
+set(IMPLOT_DIR "${CMAKE_CURRENT_LIST_DIR}/.." CACHE PATH "Directory with the ImPlot sources")
+file(GLOB SOURCE_CODE ${IMPLOT_DIR}/implot*.*)
 add_library(implot STATIC ${SOURCE_CODE})
 
 if(MSVC)
@@ -64,7 +66,7 @@ else()
     target_compile_options(implot PRIVATE -Wall -Werror -pedantic)
 endif()
 
-target_include_directories(implot PUBLIC ${CMAKE_CURRENT_LIST_DIR}/..)
+target_include_directories(implot PUBLIC ${IMPLOT_DIR})
 target_link_libraries(implot PUBLIC imgui)
 
 if (UNIX)
@@ -93,3 +95,16 @@ endif()
 #
 add_executable(example_implot example_implot.cpp)
 target_link_libraries(example_implot PRIVATE implot)
+
+#
+# Verification tools (Linux and macOS): the draw-data digest and the item benchmark, see digest_implot.cpp and bench_items.cpp
+#
+option(IMPLOT_BUILD_VERIFY_TOOLS "Build digest_implot and bench_items" OFF)
+if (IMPLOT_BUILD_VERIFY_TOOLS)
+    # digest_time.c replaces time() so that the demos that plot "now" draw the same frame on every run
+    add_executable(digest_implot digest_implot.cpp digest_time.c)
+    target_link_libraries(digest_implot PRIVATE implot)
+
+    add_executable(bench_items bench_items.cpp)
+    target_link_libraries(bench_items PRIVATE implot)
+endif()
