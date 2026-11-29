@@ -1372,6 +1372,10 @@ IMPLOT_API void ShowSubplotsContextMenu(ImPlotSubplot& subplot);
 // [SECTION] Item Utils
 //-----------------------------------------------------------------------------
 
+// Stages an item's color, visibility, marker, spec, legend highlight and render flags into s (no plot axes or clip rects involved).
+// Returns false if the item is hidden. Shared by BeginItem and the 3D item path.
+IMPLOT_API bool SetupItemSpec(ImPlotItem* item, const ImPlotSpec& spec, const ImVec4& item_col, ImPlotMarker item_mkr, bool just_created, ImPlotLegendFlags legend_flags, ImPlotNextItemData& s);
+
 // Begins a new item. Returns false if the item should not be plotted. Pushes PlotClipRect.
 IMPLOT_API bool BeginItem(const char* label_id, const ImPlotSpec& spec = ImPlotSpec(), const ImVec4& item_col = IMPLOT_AUTO_COL, ImPlotMarker item_mkr = ImPlotMarker_Invalid);
 
