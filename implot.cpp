@@ -757,13 +757,14 @@ bool ShowLegendEntries(ImPlotItemGroup& items, const ImRect& legend_bb, bool hov
 constexpr float TICK_FILL_X = 0.8f;
 constexpr float TICK_FILL_Y = 1.0f;
 
-void Locator_Default(ImPlotTicker& ticker, const ImPlotRange& range, float pixels, bool vertical, ImPlotFormatter formatter, void* formatter_data) {
+ImVec2 AddTicksLinear(const ImPlotRange& range, int n_major, int n_minor, ImPlotTicker& ticker, ImPlotFormatter formatter, void* data, int* first_major_idx_out) {
+    if (first_major_idx_out)
+        *first_major_idx_out = 0;
+    ImVec2 total_size(0,0);
     if (range.Min == range.Max)
-        return;
-    const int nMinor        = 10;
-    const int nMajor        = ImMax(2, (int)IM_ROUND(pixels / (vertical ? 300.0f : 400.0f)));
+        return total_size;
     const double nice_range = NiceNum(range.Size() * 0.99, false);
-    double interval         = NiceNum(nice_range / (nMajor - 1), true);
+    double interval         = NiceNum(nice_range / (n_major - 1), true);
     // keep interval >= one ULP so `major += interval` always advances (e.g. range from SetupAxisLimits(v, v))
     const double magnitude    = ImMax(ImAbs(range.Min), ImAbs(range.Max));
     const double min_interval = nextafter(magnitude, HUGE_VAL) - magnitude;
@@ -772,27 +773,36 @@ void Locator_Default(ImPlotTicker& ticker, const ImPlotRange& range, float pixel
     const double graphmin   = floor(range.Min / interval) * interval;
     const double graphmax   = ceil(range.Max / interval) * interval;
     bool first_major_set    = false;
-    int  first_major_idx    = 0;
-    const int idx0 = ticker.TickCount(); // ticker may have user custom ticks
-    ImVec2 total_size(0,0);
     for (double major = graphmin; major < graphmax + 0.5 * interval; major += interval) {
         // is this zero? combat zero formatting issues
         if (major-interval < 0 && major+interval > 0)
             major = 0;
         if (range.Contains(major)) {
             if (!first_major_set) {
-                first_major_idx = ticker.TickCount();
+                if (first_major_idx_out)
+                    *first_major_idx_out = ticker.TickCount();
                 first_major_set = true;
             }
-            total_size += ticker.AddTick(major, true, 0, true, formatter, formatter_data).LabelSize;
+            total_size += ticker.AddTick(major, true, 0, true, formatter, data).LabelSize;
         }
-        for (int i = 1; i < nMinor; ++i) {
-            double minor = major + i * interval / nMinor;
+        for (int i = 1; i < n_minor; ++i) {
+            double minor = major + i * interval / n_minor;
             if (range.Contains(minor)) {
-                total_size += ticker.AddTick(minor, false, 0, true, formatter, formatter_data).LabelSize;
+                total_size += ticker.AddTick(minor, false, 0, true, formatter, data).LabelSize;
             }
         }
     }
+    return total_size;
+}
+
+void Locator_Default(ImPlotTicker& ticker, const ImPlotRange& range, float pixels, bool vertical, ImPlotFormatter formatter, void* formatter_data) {
+    if (range.Min == range.Max)
+        return;
+    const int nMinor        = 10;
+    const int nMajor        = ImMax(2, (int)IM_ROUND(pixels / (vertical ? 300.0f : 400.0f)));
+    const int idx0 = ticker.TickCount(); // ticker may have user custom ticks
+    int first_major_idx = 0;
+    const ImVec2 total_size = AddTicksLinear(range, nMajor, nMinor, ticker, formatter, formatter_data, &first_major_idx);
     // prune if necessary
     if ((!vertical && total_size.x > pixels*TICK_FILL_X) || (vertical && total_size.y > pixels*TICK_FILL_Y)) {
         for (int i = first_major_idx-1; i >= idx0; i -= 2)
@@ -859,9 +869,9 @@ float CalcSymLogPixel(double plt, const ImPlotRange& range, float pixels) {
     return (float)(0 + scaleToPixels * (plt - range.Min));
 }
 
-void Locator_SymLog(ImPlotTicker& ticker, const ImPlotRange& range, float pixels, bool vertical, ImPlotFormatter formatter, void* formatter_data) {
+void Locator_SymLog(ImPlotTicker& ticker, const ImPlotRange& range, float pixels, bool vertical, ImPlotFormatter formatter, void* formatter_data, ImPlotLocator linear_locator) {
     if (range.Min >= -1 && range.Max <= 1) {
-        Locator_Default(ticker, range, pixels, vertical, formatter, formatter_data);
+        linear_locator(ticker, range, pixels, vertical, formatter, formatter_data);
     }
     else if (range.Min * range.Max < 0) { // cross zero
         const float pix_min = 0;
@@ -880,6 +890,10 @@ void Locator_SymLog(ImPlotTicker& ticker, const ImPlotRange& range, float pixels
     else {
         Locator_Log10(ticker, range, pixels, vertical, formatter, formatter_data);
     }
+}
+
+void Locator_SymLog(ImPlotTicker& ticker, const ImPlotRange& range, float pixels, bool vertical, ImPlotFormatter formatter, void* formatter_data) {
+    Locator_SymLog(ticker, range, pixels, vertical, formatter, formatter_data, Locator_Default);
 }
 
 void AddTicksCustom(const double* values, const char* const labels[], int n, ImPlotTicker& ticker, ImPlotFormatter formatter, void* data) {
