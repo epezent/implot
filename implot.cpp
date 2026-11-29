@@ -750,6 +750,68 @@ bool ShowLegendEntries(ImPlotItemGroup& items, const ImRect& legend_bb, bool hov
     return hovered && !any_item_hovered;
 }
 
+bool ShowLegend(ImPlotItemGroup& items, const ImRect& inner_rect, const ImRect& outer_rect, const ImVec2& legend_pad, const ImVec2& outer_pad, const ImVec2& inner_pad, const ImVec2& spacing, ImU32 col_bg, ImU32 col_bd, ImDrawList& draw_list) {
+    ImPlotLegend& legend = items.Legend;
+    ImGuiIO& IO = ImGui::GetIO();
+    const bool   legend_out  = ImHasFlag(legend.Flags, ImPlotLegendFlags_Outside);
+    const bool   legend_horz = ImHasFlag(legend.Flags, ImPlotLegendFlags_Horizontal);
+    const ImVec2 legend_size = CalcLegendSize(items, inner_pad, spacing, !legend_horz);
+    const ImVec2 legend_pos  = GetLocationPos(legend_out ? outer_rect : inner_rect,
+                                              legend_size,
+                                              legend.Location,
+                                              legend_out ? outer_pad : legend_pad);
+    legend.Rect = ImRect(legend_pos, legend_pos + legend_size);
+    legend.RectClamped = legend.Rect;
+    const bool legend_scrollable = ClampLegendRect(legend.RectClamped,
+                                                    legend_out ? outer_rect : inner_rect,
+                                                    legend_out ? outer_pad : legend_pad
+                                                    );
+    const ImGuiButtonFlags legend_button_flags = (ImGuiButtonFlags)ImGuiButtonFlags_AllowOverlap
+                                                | ImGuiButtonFlags_PressedOnClick
+                                                | ImGuiButtonFlags_PressedOnDoubleClick
+                                                | ImGuiButtonFlags_MouseButtonLeft
+                                                | ImGuiButtonFlags_MouseButtonRight
+                                                | ImGuiButtonFlags_MouseButtonMiddle
+                                                | ImGuiButtonFlags_FlattenChildren;
+    ImGui::KeepAliveID(items.ID);
+    ImGui::ButtonBehavior(legend.RectClamped, items.ID, &legend.Hovered, &legend.Held, legend_button_flags);
+    legend.Hovered = legend.Hovered || (ImGui::IsWindowHovered() && legend.RectClamped.Contains(IO.MousePos));
+
+    if (legend_scrollable) {
+        if (legend.Hovered) {
+            ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, items.ID);
+            if (IO.MouseWheel != 0.0f) {
+                ImVec2 max_step = legend.Rect.GetSize() * 0.67f;
+#if IMGUI_VERSION_NUM < 19172
+                float font_size = ImGui::GetCurrentWindow()->CalcFontSize();
+#else
+                float font_size = ImGui::GetCurrentWindow()->FontRefSize;
+#endif
+                float scroll_step = ImFloor(ImMin(2 * font_size, max_step.x));
+                legend.Scroll.x += scroll_step * IO.MouseWheel;
+                legend.Scroll.y += scroll_step * IO.MouseWheel;
+            }
+        }
+        const ImVec2 min_scroll_offset = legend.RectClamped.GetSize() - legend.Rect.GetSize();
+        legend.Scroll.x = ImClamp(legend.Scroll.x, min_scroll_offset.x, 0.0f);
+        legend.Scroll.y = ImClamp(legend.Scroll.y, min_scroll_offset.y, 0.0f);
+        const ImVec2 scroll_offset = legend_horz ? ImVec2(legend.Scroll.x, 0) : ImVec2(0, legend.Scroll.y);
+        ImVec2 legend_offset = legend.RectClamped.Min - legend.Rect.Min + scroll_offset;
+        legend.Rect.Min += legend_offset;
+        legend.Rect.Max += legend_offset;
+    } else {
+        legend.Scroll = ImVec2(0,0);
+    }
+
+    ImGui::PushClipRect(legend.RectClamped.Min, legend.RectClamped.Max, true);
+    draw_list.AddRectFilled(legend.RectClamped.Min, legend.RectClamped.Max, col_bg);
+    const bool legend_contextable = ShowLegendEntries(items, legend.Rect, legend.Hovered, inner_pad, spacing, !legend_horz, draw_list)
+                                  && !ImHasFlag(legend.Flags, ImPlotLegendFlags_NoMenus);
+    draw_list.AddRect(legend.RectClamped.Min, legend.RectClamped.Max, col_bd);
+    ImGui::PopClipRect();
+    return legend_contextable;
+}
+
 //-----------------------------------------------------------------------------
 // Locators
 //-----------------------------------------------------------------------------
@@ -3166,73 +3228,18 @@ void EndPlot() {
         plot.Items.GetItemByIndex(i)->LegendHovered = false;
     // render legend
     if (!ImHasFlag(plot.Flags, ImPlotFlags_NoLegend) && plot.Items.GetLegendCount() > 0) {
-        ImPlotLegend& legend = plot.Items.Legend;
-        const bool   legend_out  = ImHasFlag(legend.Flags, ImPlotLegendFlags_Outside);
-        const bool   legend_horz = ImHasFlag(legend.Flags, ImPlotLegendFlags_Horizontal);
-        const ImVec2 legend_size = CalcLegendSize(plot.Items, gp.Style.LegendInnerPadding, gp.Style.LegendSpacing, !legend_horz);
-        const ImVec2 legend_pos  = GetLocationPos(legend_out ? plot.FrameRect : plot.PlotRect,
-                                                  legend_size,
-                                                  legend.Location,
-                                                  legend_out ? gp.Style.PlotPadding : gp.Style.LegendPadding);
-        legend.Rect = ImRect(legend_pos, legend_pos + legend_size);
-        legend.RectClamped = legend.Rect;
-        const bool legend_scrollable = ClampLegendRect(legend.RectClamped,
-                                                        legend_out ? plot.FrameRect : plot.PlotRect,
-                                                        legend_out ? gp.Style.PlotPadding : gp.Style.LegendPadding
-                                                        );
-        const ImGuiButtonFlags legend_button_flags = (ImGuiButtonFlags)ImGuiButtonFlags_AllowOverlap
-                                                    | ImGuiButtonFlags_PressedOnClick
-                                                    | ImGuiButtonFlags_PressedOnDoubleClick
-                                                    | ImGuiButtonFlags_MouseButtonLeft
-                                                    | ImGuiButtonFlags_MouseButtonRight
-                                                    | ImGuiButtonFlags_MouseButtonMiddle
-                                                    | ImGuiButtonFlags_FlattenChildren;
-        ImGui::KeepAliveID(plot.Items.ID);
-        ImGui::ButtonBehavior(legend.RectClamped, plot.Items.ID, &legend.Hovered, &legend.Held, legend_button_flags);
-        legend.Hovered = legend.Hovered || (ImGui::IsWindowHovered() && legend.RectClamped.Contains(IO.MousePos));
-
-        if (legend_scrollable) {
-            if (legend.Hovered) {
-                ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, plot.Items.ID);
-                if (IO.MouseWheel != 0.0f) {
-                    ImVec2 max_step = legend.Rect.GetSize() * 0.67f;
-#if IMGUI_VERSION_NUM < 19172
-                    float font_size = ImGui::GetCurrentWindow()->CalcFontSize();
-#else
-                    float font_size = ImGui::GetCurrentWindow()->FontRefSize;
-#endif
-                    float scroll_step = ImFloor(ImMin(2 * font_size, max_step.x));
-                    legend.Scroll.x += scroll_step * IO.MouseWheel;
-                    legend.Scroll.y += scroll_step * IO.MouseWheel;
-                }
-            }
-            const ImVec2 min_scroll_offset = legend.RectClamped.GetSize() - legend.Rect.GetSize();
-            legend.Scroll.x = ImClamp(legend.Scroll.x, min_scroll_offset.x, 0.0f);
-            legend.Scroll.y = ImClamp(legend.Scroll.y, min_scroll_offset.y, 0.0f);
-            const ImVec2 scroll_offset = legend_horz ? ImVec2(legend.Scroll.x, 0) : ImVec2(0, legend.Scroll.y);
-            ImVec2 legend_offset = legend.RectClamped.Min - legend.Rect.Min + scroll_offset;
-            legend.Rect.Min += legend_offset;
-            legend.Rect.Max += legend_offset;
-        } else {
-            legend.Scroll = ImVec2(0,0);
-        }
-
-        const ImU32 col_bg  = GetStyleColorU32(ImPlotCol_LegendBg);
-        const ImU32 col_bd  = GetStyleColorU32(ImPlotCol_LegendBorder);
-        ImGui::PushClipRect(legend.RectClamped.Min, legend.RectClamped.Max, true);
-        DrawList.AddRectFilled(legend.RectClamped.Min, legend.RectClamped.Max, col_bg);
-        bool legend_contextable = ShowLegendEntries(plot.Items, legend.Rect, legend.Hovered, gp.Style.LegendInnerPadding, gp.Style.LegendSpacing, !legend_horz, DrawList)
-                                && !ImHasFlag(legend.Flags, ImPlotLegendFlags_NoMenus);
-        DrawList.AddRect(legend.RectClamped.Min, legend.RectClamped.Max, col_bd);
-        ImGui::PopClipRect();
-
+        const bool legend_contextable = ShowLegend(plot.Items, plot.PlotRect, plot.FrameRect,
+                                                   gp.Style.LegendPadding, gp.Style.PlotPadding,
+                                                   gp.Style.LegendInnerPadding, gp.Style.LegendSpacing,
+                                                   GetStyleColorU32(ImPlotCol_LegendBg), GetStyleColorU32(ImPlotCol_LegendBorder),
+                                                   DrawList);
         // main ctx menu
         if (gp.OpenContextThisFrame && legend_contextable && !ImHasFlag(plot.Flags, ImPlotFlags_NoMenus))
             ImGui::OpenPopup("##LegendContext");
 
         if (ImGui::BeginPopup("##LegendContext")) {
             ImGui::Text("Legend"); ImGui::Separator();
-            if (ShowLegendContextMenu(legend, !ImHasFlag(plot.Flags, ImPlotFlags_NoLegend)))
+            if (ShowLegendContextMenu(plot.Items.Legend, !ImHasFlag(plot.Flags, ImPlotFlags_NoLegend)))
                 ImFlipFlag(plot.Flags, ImPlotFlags_NoLegend);
             ImGui::EndPopup();
         }

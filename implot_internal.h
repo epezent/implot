@@ -1484,6 +1484,10 @@ IMPLOT_API ImVec2 CalcLegendSize(ImPlotItemGroup& items, const ImVec2& pad, cons
 IMPLOT_API bool ClampLegendRect(ImRect& legend_rect, const ImRect& outer_rect, const ImVec2& pad);
 // Renders legend entries into a bounding box
 IMPLOT_API bool ShowLegendEntries(ImPlotItemGroup& items, const ImRect& legend_bb, bool interactable, const ImVec2& pad, const ImVec2& spacing, bool vertical, ImDrawList& DrawList);
+// Lays out, handles input (hover, scroll) and renders the legend of #items into #draw_list. The legend sits in #inner_rect (padded by #legend_pad), or in #outer_rect
+// (padded by #outer_pad) if ImPlotLegendFlags_Outside is set. #inner_pad and #spacing are the legend's inner padding and entry spacing. Returns true if a right click
+// should open the legend context menu (an entry is not hovered and menus are enabled in the legend flags); opening and showing the menu is left to the caller.
+IMPLOT_API bool ShowLegend(ImPlotItemGroup& items, const ImRect& inner_rect, const ImRect& outer_rect, const ImVec2& legend_pad, const ImVec2& outer_pad, const ImVec2& inner_pad, const ImVec2& spacing, ImU32 col_bg, ImU32 col_bd, ImDrawList& draw_list);
 // Shows an alternate legend for the plot identified by #title_id, outside of the plot frame (can be called before or after of Begin/EndPlot but must occur in the same ImGui window! This is not thoroughly tested nor scrollable!).
 IMPLOT_API void ShowAltLegend(const char* title_id, bool vertical = true, const ImVec2 size = ImVec2(0,0), bool interactable = true);
 // Shows a legend's context menu.
