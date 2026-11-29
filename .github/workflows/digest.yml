@@ -1,14 +1,17 @@
 name: digest
 
 # Builds the demo digest program (.github/digest_implot.cpp) against the base of a pull request and against its head, runs both
-# and fails if any line of the output differs. Meant for changes that move or extract code and must not change what is drawn;
-# a change that is supposed to alter the drawing makes this job fail, and the differing sections say which ones.
+# and fails if any line of the output differs. Only type:feat and type:fix pull requests may change what is drawn, so the job
+# runs on every other pull request (refactor, perf, docs, chore, style...) and is skipped on those two. It runs again when the
+# labels change, so labeling a pull request after opening it is enough.
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
 
 jobs:
   Digest:
+    if: ${{ !contains(github.event.pull_request.labels.*.name, 'type:feat') && !contains(github.event.pull_request.labels.*.name, 'type:fix') }}
     runs-on: ubuntu-22.04
 
     strategy:
