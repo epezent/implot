@@ -1756,6 +1756,15 @@ IMPLOT_API void Locator_Default(ImPlotTicker& ticker, const ImPlotRange& range, 
 IMPLOT_API void Locator_Time(ImPlotTicker& ticker, const ImPlotRange& range, float pixels, bool vertical, ImPlotFormatter formatter, void* formatter_data);
 IMPLOT_API void Locator_Log10(ImPlotTicker& ticker, const ImPlotRange& range, float pixels, bool vertical, ImPlotFormatter formatter, void* formatter_data);
 IMPLOT_API void Locator_SymLog(ImPlotTicker& ticker, const ImPlotRange& range, float pixels, bool vertical, ImPlotFormatter formatter, void* formatter_data);
+IMPLOT_API void Locator_SymLog(ImPlotTicker& ticker, const ImPlotRange& range, float pixels, bool vertical, ImPlotFormatter formatter, void* formatter_data, ImPlotLocator linear_locator);
+
+// Tick generation helpers, shared by the locators
+// Adds nice linear ticks (n_major >= 2 majors, n_minor minors per major) inside range. Returns the summed label size of the added ticks; first_major_idx_out, if given, receives the ticker index of the first major tick.
+IMPLOT_API ImVec2 AddTicksLinear(const ImPlotRange& range, int n_major, int n_minor, ImPlotTicker& ticker, ImPlotFormatter formatter, void* data, int* first_major_idx_out = nullptr);
+IMPLOT_API bool CalcLogarithmicExponents(const ImPlotRange& range, float pix, bool vertical, int& exp_min, int& exp_max, int& exp_step);
+IMPLOT_API void AddTicksLogarithmic(const ImPlotRange& range, int exp_min, int exp_max, int exp_step, ImPlotTicker& ticker, ImPlotFormatter formatter, void* data);
+IMPLOT_API float CalcSymLogPixel(double plt, const ImPlotRange& range, float pixels);
+IMPLOT_API void AddTicksCustom(const double* values, const char* const labels[], int n, ImPlotTicker& ticker, ImPlotFormatter formatter, void* data);
 
 } // namespace ImPlot
 
