@@ -4277,8 +4277,9 @@ bool DragRect(int n_id, double* x_min, double* y_min, double* x_max, double* y_m
         if ((hovered || held) && show_curs && move_allowed)
             ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
         if (move_allowed && held && ImGui::IsMouseDragging(0)) {
-            for (int i = 0; i < 4; ++i) {
-                ImPlotPoint pp = PixelsToPlot(p[i] + ImGui::GetIO().MouseDelta,IMPLOT_AUTO,IMPLOT_AUTO);
+            const ImVec2 delta = ImGui::GetMousePos() - pc;
+            for (int i = 0; i < 4; i += 2) {
+                ImPlotPoint pp = PixelsToPlot(p[i] + delta);
                 *y[i] = pp.y;
                 *x[i] = pp.x;
             }
