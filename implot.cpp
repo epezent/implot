@@ -819,6 +819,17 @@ bool ShowLegend(ImPlotItemGroup& items, const ImRect& inner_rect, const ImRect& 
 constexpr float TICK_FILL_X = 0.8f;
 constexpr float TICK_FILL_Y = 1.0f;
 
+// The locators' pixel densities (e.g. one major tick per 400 pixels) are for a font scale of 1: the tick spacing
+// grows with the font scale, as the labels do. On Windows at 250%, a plot and its labels are 2.5 times wider in pixels.
+static float TickSpacingScale() {
+#if IMGUI_VERSION_NUM >= 19200
+    const ImGuiStyle& style = ImGui::GetStyle();
+    return style.FontScaleMain * style.FontScaleDpi;
+#else
+    return ImGui::GetIO().FontGlobalScale;
+#endif
+}
+
 ImVec2 AddTicksLinear(const ImPlotRange& range, int n_major, int n_minor, ImPlotTicker& ticker, ImPlotFormatter formatter, void* data, int* first_major_idx_out) {
     if (first_major_idx_out)
         *first_major_idx_out = 0;
@@ -861,7 +872,7 @@ void Locator_Default(ImPlotTicker& ticker, const ImPlotRange& range, float pixel
     if (range.Min == range.Max)
         return;
     const int nMinor        = 10;
-    const int nMajor        = ImMax(2, (int)IM_ROUND(pixels / (vertical ? 300.0f : 400.0f)));
+    const int nMajor        = ImMax(2, (int)IM_ROUND(pixels / TickSpacingScale() / (vertical ? 300.0f : 400.0f)));
     const int idx0 = ticker.TickCount(); // ticker may have user custom ticks
     int first_major_idx = 0;
     const ImVec2 total_size = AddTicksLinear(range, nMajor, nMinor, ticker, formatter, formatter_data, &first_major_idx);
@@ -876,7 +887,8 @@ void Locator_Default(ImPlotTicker& ticker, const ImPlotRange& range, float pixel
 
 bool CalcLogarithmicExponents(const ImPlotRange& range, float pix, bool vertical, int& exp_min, int& exp_max, int& exp_step) {
     if (range.Min * range.Max > 0) {
-        const int nMajor = vertical ? ImMax(2, (int)IM_ROUND(pix * 0.02f)) : ImMax(2, (int)IM_ROUND(pix * 0.01f)); // TODO: magic numbers
+        const float pix_unscaled = pix / TickSpacingScale();
+        const int nMajor = vertical ? ImMax(2, (int)IM_ROUND(pix_unscaled * 0.02f)) : ImMax(2, (int)IM_ROUND(pix_unscaled * 0.01f)); // TODO: magic numbers
         double log_min = ImLog10(ImAbs(range.Min));
         double log_max = ImLog10(ImAbs(range.Max));
         double log_a = ImMin(log_min,log_max);
@@ -1342,7 +1354,7 @@ void Locator_Time(ImPlotTicker& ticker, const ImPlotRange& range, float pixels, 
     IM_ASSERT_USER_ERROR(vertical == false, "Cannot locate Time ticks on vertical axis!");
     (void)vertical;
     // get units for level 0 and level 1 labels
-    const ImPlotTimeUnit unit0 = GetUnitForRange(range.Size() / (pixels / 100)); // level = 0 (top)
+    const ImPlotTimeUnit unit0 = GetUnitForRange(range.Size() / (pixels / TickSpacingScale() / 100)); // level = 0 (top)
     const ImPlotTimeUnit unit1 = ImClamp(unit0 + 1, 0, ImPlotTimeUnit_COUNT-1);  // level = 1 (bottom)
     // get time format specs
     const ImPlotDateTimeSpec fmt0 = GetDateTimeFmt(TimeFormatLevel0, unit0);
@@ -4286,8 +4298,9 @@ bool DragRect(int n_id, double* x_min, double* y_min, double* x_max, double* y_m
         if ((hovered || held) && show_curs && move_allowed)
             ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
         if (move_allowed && held && ImGui::IsMouseDragging(0)) {
-            for (int i = 0; i < 4; ++i) {
-                ImPlotPoint pp = PixelsToPlot(p[i] + ImGui::GetIO().MouseDelta,IMPLOT_AUTO,IMPLOT_AUTO);
+            const ImVec2 delta = ImGui::GetMousePos() - pc;
+            for (int i = 0; i < 4; i += 2) {
+                ImPlotPoint pp = PixelsToPlot(p[i] + delta);
                 *y[i] = pp.y;
                 *x[i] = pp.x;
             }
