@@ -626,6 +626,7 @@ struct ImPlotTicker {
     ImVec2               MaxSize;
     ImVec2               LateSize;
     int                  Levels;
+    int                  FirstFineTick;
 
     ImPlotTicker() {
         Reset();
@@ -682,6 +683,7 @@ struct ImPlotTicker {
         MaxSize = LateSize;
         LateSize = ImVec2(0,0);
         Levels = 1;
+        FirstFineTick = INT_MAX;
     }
 
     int TickCount() const {

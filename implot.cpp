@@ -855,6 +855,23 @@ void AddTicksLogarithmic(const ImPlotRange& range, int exp_min, int exp_max, int
 }
 
 void Locator_Log10(ImPlotTicker& ticker, const ImPlotRange& range, float pixels, bool vertical, ImPlotFormatter formatter, void* formatter_data) {
+    // Adjacent log ticks (including minors) are at least 1/10 of the larger magnitude apart.
+    // Pick finer tick values when at most one fits. Their pixel positions are still logarithmic.
+    if (range.Size() < ImMax(ImAbs(range.Min), ImAbs(range.Max)) / 10 && !ImAlmostEqual(range.Min, range.Max)) {
+        ticker.FirstFineTick = ticker.TickCount();
+        Locator_Default(ticker, range, pixels, vertical, formatter, formatter_data);
+        // If the formatter cannot distinguish any of these ticks, prefer the exact
+        // power of ten over an arbitrary rounded label near the edge.
+        const double decade = ImSign(range.Max) * ImPow(10.0, floor(ImLog10(ImAbs(range.Max)) + 0.5));
+        if (range.Contains(decade) && formatter != nullptr) {
+            for (int i = ticker.FirstFineTick + 1; i < ticker.TickCount(); ++i)
+                if (strcmp(ticker.GetText(i), ticker.GetText(ticker.FirstFineTick)) != 0)
+                    return;
+            ticker.Ticks.shrink(ticker.FirstFineTick);
+            ticker.AddTick(decade, true, 0, true, formatter, formatter_data);
+        }
+        return;
+    }
     int exp_min, exp_max, exp_step;
     if (CalcLogarithmicExponents(range, pixels, vertical, exp_min, exp_max, exp_step))
         AddTicksLogarithmic(range, exp_min, exp_max, exp_step, ticker, formatter, formatter_data);
@@ -2785,6 +2802,22 @@ void SetupFinish() {
             for (int t = 0; t < axis.Ticker.TickCount(); t++) {
                 ImPlotTick& tk = axis.Ticker.Ticks[t];
                 tk.PixelPos = IM_ROUND(axis.PlotToPixels(tk.PlotPos));
+                // Fine log ticks can round to the same pixel or formatted text. Preserve manual
+                // labels (added first) and compare after the nonlinear transform and rounding.
+                if (t < axis.Ticker.FirstFineTick || !tk.ShowLabel)
+                    continue;
+                const float scale = axis.HasTickLabelsInside() ? 1.0f : 0.5f;
+                for (int k = 0; k < t; ++k) {
+                    const ImPlotTick& prev = axis.Ticker.Ticks[k];
+                    if (!prev.ShowLabel || !axis.Range.Contains(prev.PlotPos))
+                        continue;
+                    const float size = axis.Vertical ? tk.LabelSize.y + prev.LabelSize.y : tk.LabelSize.x + prev.LabelSize.x;
+                    if (ImAbs(tk.PixelPos - prev.PixelPos) < scale * size + 1 ||
+                        strcmp(axis.Ticker.GetText(t), axis.Ticker.GetText(k)) == 0) {
+                        tk.ShowLabel = false;
+                        break;
+                    }
+                }
             }
         }
     }
