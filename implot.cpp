@@ -750,6 +750,68 @@ bool ShowLegendEntries(ImPlotItemGroup& items, const ImRect& legend_bb, bool hov
     return hovered && !any_item_hovered;
 }
 
+bool ShowLegend(ImPlotItemGroup& items, const ImRect& inner_rect, const ImRect& outer_rect, const ImVec2& legend_pad, const ImVec2& outer_pad, const ImVec2& inner_pad, const ImVec2& spacing, ImU32 col_bg, ImU32 col_bd, ImDrawList& draw_list) {
+    ImPlotLegend& legend = items.Legend;
+    ImGuiIO& IO = ImGui::GetIO();
+    const bool   legend_out  = ImHasFlag(legend.Flags, ImPlotLegendFlags_Outside);
+    const bool   legend_horz = ImHasFlag(legend.Flags, ImPlotLegendFlags_Horizontal);
+    const ImVec2 legend_size = CalcLegendSize(items, inner_pad, spacing, !legend_horz);
+    const ImVec2 legend_pos  = GetLocationPos(legend_out ? outer_rect : inner_rect,
+                                              legend_size,
+                                              legend.Location,
+                                              legend_out ? outer_pad : legend_pad);
+    legend.Rect = ImRect(legend_pos, legend_pos + legend_size);
+    legend.RectClamped = legend.Rect;
+    const bool legend_scrollable = ClampLegendRect(legend.RectClamped,
+                                                    legend_out ? outer_rect : inner_rect,
+                                                    legend_out ? outer_pad : legend_pad
+                                                    );
+    const ImGuiButtonFlags legend_button_flags = (ImGuiButtonFlags)ImGuiButtonFlags_AllowOverlap
+                                                | ImGuiButtonFlags_PressedOnClick
+                                                | ImGuiButtonFlags_PressedOnDoubleClick
+                                                | ImGuiButtonFlags_MouseButtonLeft
+                                                | ImGuiButtonFlags_MouseButtonRight
+                                                | ImGuiButtonFlags_MouseButtonMiddle
+                                                | ImGuiButtonFlags_FlattenChildren;
+    ImGui::KeepAliveID(items.ID);
+    ImGui::ButtonBehavior(legend.RectClamped, items.ID, &legend.Hovered, &legend.Held, legend_button_flags);
+    legend.Hovered = legend.Hovered || (ImGui::IsWindowHovered() && legend.RectClamped.Contains(IO.MousePos));
+
+    if (legend_scrollable) {
+        if (legend.Hovered) {
+            ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, items.ID);
+            if (IO.MouseWheel != 0.0f) {
+                ImVec2 max_step = legend.Rect.GetSize() * 0.67f;
+#if IMGUI_VERSION_NUM < 19172
+                float font_size = ImGui::GetCurrentWindow()->CalcFontSize();
+#else
+                float font_size = ImGui::GetCurrentWindow()->FontRefSize;
+#endif
+                float scroll_step = ImFloor(ImMin(2 * font_size, max_step.x));
+                legend.Scroll.x += scroll_step * IO.MouseWheel;
+                legend.Scroll.y += scroll_step * IO.MouseWheel;
+            }
+        }
+        const ImVec2 min_scroll_offset = legend.RectClamped.GetSize() - legend.Rect.GetSize();
+        legend.Scroll.x = ImClamp(legend.Scroll.x, min_scroll_offset.x, 0.0f);
+        legend.Scroll.y = ImClamp(legend.Scroll.y, min_scroll_offset.y, 0.0f);
+        const ImVec2 scroll_offset = legend_horz ? ImVec2(legend.Scroll.x, 0) : ImVec2(0, legend.Scroll.y);
+        ImVec2 legend_offset = legend.RectClamped.Min - legend.Rect.Min + scroll_offset;
+        legend.Rect.Min += legend_offset;
+        legend.Rect.Max += legend_offset;
+    } else {
+        legend.Scroll = ImVec2(0,0);
+    }
+
+    ImGui::PushClipRect(legend.RectClamped.Min, legend.RectClamped.Max, true);
+    draw_list.AddRectFilled(legend.RectClamped.Min, legend.RectClamped.Max, col_bg);
+    const bool legend_contextable = ShowLegendEntries(items, legend.Rect, legend.Hovered, inner_pad, spacing, !legend_horz, draw_list)
+                                  && !ImHasFlag(legend.Flags, ImPlotLegendFlags_NoMenus);
+    draw_list.AddRect(legend.RectClamped.Min, legend.RectClamped.Max, col_bd);
+    ImGui::PopClipRect();
+    return legend_contextable;
+}
+
 //-----------------------------------------------------------------------------
 // Locators
 //-----------------------------------------------------------------------------
@@ -768,13 +830,14 @@ static float TickSpacingScale() {
 #endif
 }
 
-void Locator_Default(ImPlotTicker& ticker, const ImPlotRange& range, float pixels, bool vertical, ImPlotFormatter formatter, void* formatter_data) {
+ImVec2 AddTicksLinear(const ImPlotRange& range, int n_major, int n_minor, ImPlotTicker& ticker, ImPlotFormatter formatter, void* data, int* first_major_idx_out) {
+    if (first_major_idx_out)
+        *first_major_idx_out = 0;
+    ImVec2 total_size(0,0);
     if (range.Min == range.Max)
-        return;
-    const int nMinor        = 10;
-    const int nMajor        = ImMax(2, (int)IM_ROUND(pixels / TickSpacingScale() / (vertical ? 300.0f : 400.0f)));
+        return total_size;
     const double nice_range = NiceNum(range.Size() * 0.99, false);
-    double interval         = NiceNum(nice_range / (nMajor - 1), true);
+    double interval         = NiceNum(nice_range / (n_major - 1), true);
     // keep interval >= one ULP so `major += interval` always advances (e.g. range from SetupAxisLimits(v, v))
     const double magnitude    = ImMax(ImAbs(range.Min), ImAbs(range.Max));
     const double min_interval = nextafter(magnitude, HUGE_VAL) - magnitude;
@@ -783,27 +846,36 @@ void Locator_Default(ImPlotTicker& ticker, const ImPlotRange& range, float pixel
     const double graphmin   = floor(range.Min / interval) * interval;
     const double graphmax   = ceil(range.Max / interval) * interval;
     bool first_major_set    = false;
-    int  first_major_idx    = 0;
-    const int idx0 = ticker.TickCount(); // ticker may have user custom ticks
-    ImVec2 total_size(0,0);
     for (double major = graphmin; major < graphmax + 0.5 * interval; major += interval) {
         // is this zero? combat zero formatting issues
         if (major-interval < 0 && major+interval > 0)
             major = 0;
         if (range.Contains(major)) {
             if (!first_major_set) {
-                first_major_idx = ticker.TickCount();
+                if (first_major_idx_out)
+                    *first_major_idx_out = ticker.TickCount();
                 first_major_set = true;
             }
-            total_size += ticker.AddTick(major, true, 0, true, formatter, formatter_data).LabelSize;
+            total_size += ticker.AddTick(major, true, 0, true, formatter, data).LabelSize;
         }
-        for (int i = 1; i < nMinor; ++i) {
-            double minor = major + i * interval / nMinor;
+        for (int i = 1; i < n_minor; ++i) {
+            double minor = major + i * interval / n_minor;
             if (range.Contains(minor)) {
-                total_size += ticker.AddTick(minor, false, 0, true, formatter, formatter_data).LabelSize;
+                total_size += ticker.AddTick(minor, false, 0, true, formatter, data).LabelSize;
             }
         }
     }
+    return total_size;
+}
+
+void Locator_Default(ImPlotTicker& ticker, const ImPlotRange& range, float pixels, bool vertical, ImPlotFormatter formatter, void* formatter_data) {
+    if (range.Min == range.Max)
+        return;
+    const int nMinor        = 10;
+    const int nMajor        = ImMax(2, (int)IM_ROUND(pixels / TickSpacingScale() / (vertical ? 300.0f : 400.0f)));
+    const int idx0 = ticker.TickCount(); // ticker may have user custom ticks
+    int first_major_idx = 0;
+    const ImVec2 total_size = AddTicksLinear(range, nMajor, nMinor, ticker, formatter, formatter_data, &first_major_idx);
     // prune if necessary
     if ((!vertical && total_size.x > pixels*TICK_FILL_X) || (vertical && total_size.y > pixels*TICK_FILL_Y)) {
         for (int i = first_major_idx-1; i >= idx0; i -= 2)
@@ -871,9 +943,9 @@ float CalcSymLogPixel(double plt, const ImPlotRange& range, float pixels) {
     return (float)(0 + scaleToPixels * (plt - range.Min));
 }
 
-void Locator_SymLog(ImPlotTicker& ticker, const ImPlotRange& range, float pixels, bool vertical, ImPlotFormatter formatter, void* formatter_data) {
+void Locator_SymLog(ImPlotTicker& ticker, const ImPlotRange& range, float pixels, bool vertical, ImPlotFormatter formatter, void* formatter_data, ImPlotLocator linear_locator) {
     if (range.Min >= -1 && range.Max <= 1) {
-        Locator_Default(ticker, range, pixels, vertical, formatter, formatter_data);
+        linear_locator(ticker, range, pixels, vertical, formatter, formatter_data);
     }
     else if (range.Min * range.Max < 0) { // cross zero
         const float pix_min = 0;
@@ -892,6 +964,10 @@ void Locator_SymLog(ImPlotTicker& ticker, const ImPlotRange& range, float pixels
     else {
         Locator_Log10(ticker, range, pixels, vertical, formatter, formatter_data);
     }
+}
+
+void Locator_SymLog(ImPlotTicker& ticker, const ImPlotRange& range, float pixels, bool vertical, ImPlotFormatter formatter, void* formatter_data) {
+    Locator_SymLog(ticker, range, pixels, vertical, formatter, formatter_data, Locator_Default);
 }
 
 void AddTicksCustom(const double* values, const char* const labels[], int n, ImPlotTicker& ticker, ImPlotFormatter formatter, void* data) {
@@ -3178,73 +3254,18 @@ void EndPlot() {
         plot.Items.GetItemByIndex(i)->LegendHovered = false;
     // render legend
     if (!ImHasFlag(plot.Flags, ImPlotFlags_NoLegend) && plot.Items.GetLegendCount() > 0) {
-        ImPlotLegend& legend = plot.Items.Legend;
-        const bool   legend_out  = ImHasFlag(legend.Flags, ImPlotLegendFlags_Outside);
-        const bool   legend_horz = ImHasFlag(legend.Flags, ImPlotLegendFlags_Horizontal);
-        const ImVec2 legend_size = CalcLegendSize(plot.Items, gp.Style.LegendInnerPadding, gp.Style.LegendSpacing, !legend_horz);
-        const ImVec2 legend_pos  = GetLocationPos(legend_out ? plot.FrameRect : plot.PlotRect,
-                                                  legend_size,
-                                                  legend.Location,
-                                                  legend_out ? gp.Style.PlotPadding : gp.Style.LegendPadding);
-        legend.Rect = ImRect(legend_pos, legend_pos + legend_size);
-        legend.RectClamped = legend.Rect;
-        const bool legend_scrollable = ClampLegendRect(legend.RectClamped,
-                                                        legend_out ? plot.FrameRect : plot.PlotRect,
-                                                        legend_out ? gp.Style.PlotPadding : gp.Style.LegendPadding
-                                                        );
-        const ImGuiButtonFlags legend_button_flags = (ImGuiButtonFlags)ImGuiButtonFlags_AllowOverlap
-                                                    | ImGuiButtonFlags_PressedOnClick
-                                                    | ImGuiButtonFlags_PressedOnDoubleClick
-                                                    | ImGuiButtonFlags_MouseButtonLeft
-                                                    | ImGuiButtonFlags_MouseButtonRight
-                                                    | ImGuiButtonFlags_MouseButtonMiddle
-                                                    | ImGuiButtonFlags_FlattenChildren;
-        ImGui::KeepAliveID(plot.Items.ID);
-        ImGui::ButtonBehavior(legend.RectClamped, plot.Items.ID, &legend.Hovered, &legend.Held, legend_button_flags);
-        legend.Hovered = legend.Hovered || (ImGui::IsWindowHovered() && legend.RectClamped.Contains(IO.MousePos));
-
-        if (legend_scrollable) {
-            if (legend.Hovered) {
-                ImGui::SetKeyOwner(ImGuiKey_MouseWheelY, plot.Items.ID);
-                if (IO.MouseWheel != 0.0f) {
-                    ImVec2 max_step = legend.Rect.GetSize() * 0.67f;
-#if IMGUI_VERSION_NUM < 19172
-                    float font_size = ImGui::GetCurrentWindow()->CalcFontSize();
-#else
-                    float font_size = ImGui::GetCurrentWindow()->FontRefSize;
-#endif
-                    float scroll_step = ImFloor(ImMin(2 * font_size, max_step.x));
-                    legend.Scroll.x += scroll_step * IO.MouseWheel;
-                    legend.Scroll.y += scroll_step * IO.MouseWheel;
-                }
-            }
-            const ImVec2 min_scroll_offset = legend.RectClamped.GetSize() - legend.Rect.GetSize();
-            legend.Scroll.x = ImClamp(legend.Scroll.x, min_scroll_offset.x, 0.0f);
-            legend.Scroll.y = ImClamp(legend.Scroll.y, min_scroll_offset.y, 0.0f);
-            const ImVec2 scroll_offset = legend_horz ? ImVec2(legend.Scroll.x, 0) : ImVec2(0, legend.Scroll.y);
-            ImVec2 legend_offset = legend.RectClamped.Min - legend.Rect.Min + scroll_offset;
-            legend.Rect.Min += legend_offset;
-            legend.Rect.Max += legend_offset;
-        } else {
-            legend.Scroll = ImVec2(0,0);
-        }
-
-        const ImU32 col_bg  = GetStyleColorU32(ImPlotCol_LegendBg);
-        const ImU32 col_bd  = GetStyleColorU32(ImPlotCol_LegendBorder);
-        ImGui::PushClipRect(legend.RectClamped.Min, legend.RectClamped.Max, true);
-        DrawList.AddRectFilled(legend.RectClamped.Min, legend.RectClamped.Max, col_bg);
-        bool legend_contextable = ShowLegendEntries(plot.Items, legend.Rect, legend.Hovered, gp.Style.LegendInnerPadding, gp.Style.LegendSpacing, !legend_horz, DrawList)
-                                && !ImHasFlag(legend.Flags, ImPlotLegendFlags_NoMenus);
-        DrawList.AddRect(legend.RectClamped.Min, legend.RectClamped.Max, col_bd);
-        ImGui::PopClipRect();
-
+        const bool legend_contextable = ShowLegend(plot.Items, plot.PlotRect, plot.FrameRect,
+                                                   gp.Style.LegendPadding, gp.Style.PlotPadding,
+                                                   gp.Style.LegendInnerPadding, gp.Style.LegendSpacing,
+                                                   GetStyleColorU32(ImPlotCol_LegendBg), GetStyleColorU32(ImPlotCol_LegendBorder),
+                                                   DrawList);
         // main ctx menu
         if (gp.OpenContextThisFrame && legend_contextable && !ImHasFlag(plot.Flags, ImPlotFlags_NoMenus))
             ImGui::OpenPopup("##LegendContext");
 
         if (ImGui::BeginPopup("##LegendContext")) {
             ImGui::Text("Legend"); ImGui::Separator();
-            if (ShowLegendContextMenu(legend, !ImHasFlag(plot.Flags, ImPlotFlags_NoLegend)))
+            if (ShowLegendContextMenu(plot.Items.Legend, !ImHasFlag(plot.Flags, ImPlotFlags_NoLegend)))
                 ImFlipFlag(plot.Flags, ImPlotFlags_NoLegend);
             ImGui::EndPopup();
         }
@@ -4379,10 +4400,16 @@ bool DragRect(int id, ImPlotRect* bounds, const ImVec4& col, ImPlotDragToolFlags
 // [SECTION] Legend Utils and Tools
 //-----------------------------------------------------------------------------
 
+// A shared item group can have a legend without an active 2D plot.
+static inline void SetupLockForItems() {
+    if (GImPlot->CurrentPlot != nullptr)
+        SetupLock();
+}
+
 bool IsLegendEntryHovered(const char* label_id) {
     ImPlotContext& gp = *GImPlot;
-    IM_ASSERT_USER_ERROR(gp.CurrentItems != nullptr, "IsPlotItemHighlight() needs to be called within an itemized context!");
-    SetupLock();
+    IM_ASSERT_USER_ERROR(gp.CurrentItems != nullptr, "IsLegendEntryHovered() needs to be called within an itemized context!");
+    SetupLockForItems();
     ImGuiID id = ImGui::GetIDWithSeed(label_id, nullptr, gp.CurrentItems->ID);
     ImPlotItem* item = gp.CurrentItems->GetItem(id);
     return item && item->LegendHovered;
@@ -4391,7 +4418,7 @@ bool IsLegendEntryHovered(const char* label_id) {
 bool BeginLegendPopup(const char* label_id, ImGuiMouseButton mouse_button) {
     ImPlotContext& gp = *GImPlot;
     IM_ASSERT_USER_ERROR(gp.CurrentItems != nullptr, "BeginLegendPopup() needs to be called within an itemized context!");
-    SetupLock();
+    SetupLockForItems();
     ImGuiWindow* window = GImGui->CurrentWindow;
     if (window->SkipItems)
         return false;
@@ -4405,7 +4432,6 @@ bool BeginLegendPopup(const char* label_id, ImGuiMouseButton mouse_button) {
 }
 
 void EndLegendPopup() {
-    SetupLock();
     ImGui::EndPopup();
 }
 
@@ -4466,14 +4492,13 @@ bool BeginDragDropTargetAxis(ImAxis axis) {
 }
 
 bool BeginDragDropTargetLegend() {
-    SetupLock();
+    SetupLockForItems();
     ImPlotItemGroup& items = *GImPlot->CurrentItems;
     ImRect rect = items.Legend.RectClamped;
     return ImGui::BeginDragDropTargetCustom(rect, items.ID);
 }
 
 void EndDragDropTarget() {
-    SetupLock();
 	ImGui::EndDragDropTarget();
 }
 
@@ -4496,7 +4521,7 @@ bool BeginDragDropSourceAxis(ImAxis idx, ImGuiDragDropFlags flags) {
 }
 
 bool BeginDragDropSourceItem(const char* label_id, ImGuiDragDropFlags flags) {
-    SetupLock();
+    SetupLockForItems();
     ImPlotContext& gp = *GImPlot;
     IM_ASSERT_USER_ERROR(gp.CurrentItems != nullptr, "BeginDragDropSourceItem() needs to be called within an itemized context!");
     ImGuiID item_id = ImGui::GetIDWithSeed(label_id, nullptr, gp.CurrentItems->ID);
@@ -4508,7 +4533,6 @@ bool BeginDragDropSourceItem(const char* label_id, ImGuiDragDropFlags flags) {
 }
 
 void EndDragDropSource() {
-    SetupLock();
     ImGui::EndDragDropSource();
 }
 

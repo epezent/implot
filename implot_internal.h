@@ -1372,6 +1372,10 @@ IMPLOT_API void ShowSubplotsContextMenu(ImPlotSubplot& subplot);
 // [SECTION] Item Utils
 //-----------------------------------------------------------------------------
 
+// Stages an item's color, visibility, marker, spec, legend highlight and render flags into s (no plot axes or clip rects involved).
+// Returns false if the item is hidden. Shared by BeginItem and the 3D item path.
+IMPLOT_API bool SetupItemSpec(ImPlotItem* item, const ImPlotSpec& spec, const ImVec4& item_col, ImPlotMarker item_mkr, bool just_created, ImPlotLegendFlags legend_flags, ImPlotNextItemData& s);
+
 // Begins a new item. Returns false if the item should not be plotted. Pushes PlotClipRect.
 IMPLOT_API bool BeginItem(const char* label_id, const ImPlotSpec& spec = ImPlotSpec(), const ImVec4& item_col = IMPLOT_AUTO_COL, ImPlotMarker item_mkr = ImPlotMarker_Invalid);
 
@@ -1484,6 +1488,10 @@ IMPLOT_API ImVec2 CalcLegendSize(ImPlotItemGroup& items, const ImVec2& pad, cons
 IMPLOT_API bool ClampLegendRect(ImRect& legend_rect, const ImRect& outer_rect, const ImVec2& pad);
 // Renders legend entries into a bounding box
 IMPLOT_API bool ShowLegendEntries(ImPlotItemGroup& items, const ImRect& legend_bb, bool interactable, const ImVec2& pad, const ImVec2& spacing, bool vertical, ImDrawList& DrawList);
+// Lays out, handles input (hover, scroll) and renders the legend of #items into #draw_list. The legend sits in #inner_rect (padded by #legend_pad), or in #outer_rect
+// (padded by #outer_pad) if ImPlotLegendFlags_Outside is set. #inner_pad and #spacing are the legend's inner padding and entry spacing. Returns true if a right click
+// should open the legend context menu (an entry is not hovered and menus are enabled in the legend flags); opening and showing the menu is left to the caller.
+IMPLOT_API bool ShowLegend(ImPlotItemGroup& items, const ImRect& inner_rect, const ImRect& outer_rect, const ImVec2& legend_pad, const ImVec2& outer_pad, const ImVec2& inner_pad, const ImVec2& spacing, ImU32 col_bg, ImU32 col_bd, ImDrawList& draw_list);
 // Shows an alternate legend for the plot identified by #title_id, outside of the plot frame (can be called before or after of Begin/EndPlot but must occur in the same ImGui window! This is not thoroughly tested nor scrollable!).
 IMPLOT_API void ShowAltLegend(const char* title_id, bool vertical = true, const ImVec2 size = ImVec2(0,0), bool interactable = true);
 // Shows a legend's context menu.
@@ -1756,6 +1764,15 @@ IMPLOT_API void Locator_Default(ImPlotTicker& ticker, const ImPlotRange& range, 
 IMPLOT_API void Locator_Time(ImPlotTicker& ticker, const ImPlotRange& range, float pixels, bool vertical, ImPlotFormatter formatter, void* formatter_data);
 IMPLOT_API void Locator_Log10(ImPlotTicker& ticker, const ImPlotRange& range, float pixels, bool vertical, ImPlotFormatter formatter, void* formatter_data);
 IMPLOT_API void Locator_SymLog(ImPlotTicker& ticker, const ImPlotRange& range, float pixels, bool vertical, ImPlotFormatter formatter, void* formatter_data);
+IMPLOT_API void Locator_SymLog(ImPlotTicker& ticker, const ImPlotRange& range, float pixels, bool vertical, ImPlotFormatter formatter, void* formatter_data, ImPlotLocator linear_locator);
+
+// Tick generation helpers, shared by the locators
+// Adds nice linear ticks (n_major >= 2 majors, n_minor minors per major) inside range. Returns the summed label size of the added ticks; first_major_idx_out, if given, receives the ticker index of the first major tick.
+IMPLOT_API ImVec2 AddTicksLinear(const ImPlotRange& range, int n_major, int n_minor, ImPlotTicker& ticker, ImPlotFormatter formatter, void* data, int* first_major_idx_out = nullptr);
+IMPLOT_API bool CalcLogarithmicExponents(const ImPlotRange& range, float pix, bool vertical, int& exp_min, int& exp_max, int& exp_step);
+IMPLOT_API void AddTicksLogarithmic(const ImPlotRange& range, int exp_min, int exp_max, int exp_step, ImPlotTicker& ticker, ImPlotFormatter formatter, void* data);
+IMPLOT_API float CalcSymLogPixel(double plt, const ImPlotRange& range, float pixels);
+IMPLOT_API void AddTicksCustom(const double* values, const char* const labels[], int n, ImPlotTicker& ticker, ImPlotFormatter formatter, void* data);
 
 } // namespace ImPlot
 
