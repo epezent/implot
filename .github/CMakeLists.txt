@@ -96,6 +96,9 @@ endif()
 add_executable(example_implot example_implot.cpp)
 target_link_libraries(example_implot PRIVATE implot)
 
+add_executable(verify_legend EXCLUDE_FROM_ALL verify_legend.cpp)
+target_link_libraries(verify_legend PRIVATE implot)
+
 #
 # Verification tools (Linux and macOS): the draw-data digest and the item benchmark, see digest_implot.cpp and bench_items.cpp
 #

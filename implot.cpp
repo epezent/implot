@@ -4400,10 +4400,16 @@ bool DragRect(int id, ImPlotRect* bounds, const ImVec4& col, ImPlotDragToolFlags
 // [SECTION] Legend Utils and Tools
 //-----------------------------------------------------------------------------
 
+// A shared item group can have a legend without an active 2D plot.
+static inline void SetupLockForItems() {
+    if (GImPlot->CurrentPlot != nullptr)
+        SetupLock();
+}
+
 bool IsLegendEntryHovered(const char* label_id) {
     ImPlotContext& gp = *GImPlot;
-    IM_ASSERT_USER_ERROR(gp.CurrentItems != nullptr, "IsPlotItemHighlight() needs to be called within an itemized context!");
-    SetupLock();
+    IM_ASSERT_USER_ERROR(gp.CurrentItems != nullptr, "IsLegendEntryHovered() needs to be called within an itemized context!");
+    SetupLockForItems();
     ImGuiID id = ImGui::GetIDWithSeed(label_id, nullptr, gp.CurrentItems->ID);
     ImPlotItem* item = gp.CurrentItems->GetItem(id);
     return item && item->LegendHovered;
@@ -4412,7 +4418,7 @@ bool IsLegendEntryHovered(const char* label_id) {
 bool BeginLegendPopup(const char* label_id, ImGuiMouseButton mouse_button) {
     ImPlotContext& gp = *GImPlot;
     IM_ASSERT_USER_ERROR(gp.CurrentItems != nullptr, "BeginLegendPopup() needs to be called within an itemized context!");
-    SetupLock();
+    SetupLockForItems();
     ImGuiWindow* window = GImGui->CurrentWindow;
     if (window->SkipItems)
         return false;
@@ -4426,7 +4432,6 @@ bool BeginLegendPopup(const char* label_id, ImGuiMouseButton mouse_button) {
 }
 
 void EndLegendPopup() {
-    SetupLock();
     ImGui::EndPopup();
 }
 
@@ -4487,14 +4492,13 @@ bool BeginDragDropTargetAxis(ImAxis axis) {
 }
 
 bool BeginDragDropTargetLegend() {
-    SetupLock();
+    SetupLockForItems();
     ImPlotItemGroup& items = *GImPlot->CurrentItems;
     ImRect rect = items.Legend.RectClamped;
     return ImGui::BeginDragDropTargetCustom(rect, items.ID);
 }
 
 void EndDragDropTarget() {
-    SetupLock();
 	ImGui::EndDragDropTarget();
 }
 
@@ -4517,7 +4521,7 @@ bool BeginDragDropSourceAxis(ImAxis idx, ImGuiDragDropFlags flags) {
 }
 
 bool BeginDragDropSourceItem(const char* label_id, ImGuiDragDropFlags flags) {
-    SetupLock();
+    SetupLockForItems();
     ImPlotContext& gp = *GImPlot;
     IM_ASSERT_USER_ERROR(gp.CurrentItems != nullptr, "BeginDragDropSourceItem() needs to be called within an itemized context!");
     ImGuiID item_id = ImGui::GetIDWithSeed(label_id, nullptr, gp.CurrentItems->ID);
@@ -4529,7 +4533,6 @@ bool BeginDragDropSourceItem(const char* label_id, ImGuiDragDropFlags flags) {
 }
 
 void EndDragDropSource() {
-    SetupLock();
     ImGui::EndDragDropSource();
 }
 

@@ -56,14 +56,21 @@ jobs:
           repository: ocornut/imgui
           path: imgui
 
+      - name: Copy only the files listed in the README integration instructions
+        run: |
+          mkdir manual
+          grep '^1) Add ' README.md | grep -oE 'implot[_a-z]*\.(h|cpp)' | xargs cp -t manual
+
       - name: Configure
-        run: cmake -DCMAKE_BUILD_TYPE=release "-DIMPLOT_CUSTOM_NUMERIC_TYPES=(float)(double)" -B cmake-build -S .github
+        run: cmake -DIMPLOT_DIR="$PWD/manual" -DCMAKE_BUILD_TYPE=release "-DIMPLOT_CUSTOM_NUMERIC_TYPES=(float)(double)" -B cmake-build -S .github
 
       - name: Build
-        run: cmake --build cmake-build --parallel $(nproc)
+        run: cmake --build cmake-build --target example_implot verify_legend --parallel $(nproc)
 
       - name: Run
-        run: cmake-build/example_implot
+        run: |
+          cmake-build/example_implot
+          cmake-build/verify_legend
 
   MacOS:
     runs-on: macos-latest
