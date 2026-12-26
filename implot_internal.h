@@ -1273,6 +1273,7 @@ struct ImPlotContext {
     ImPlotItemGroup*      CurrentItems;
     ImPlotItem*           CurrentItem;
     ImPlotItem*           PreviousItem;
+    int                   ItemCacheGeneration; // incremented by BustItemCache(), compared by extensions with their own items (e.g. ImPlot3D)
 
     // Tick Marks and Labels
     ImPlotTicker CTicker;

@@ -285,6 +285,7 @@ bool IsLastItemHidden() {
 void BustItemCache() {
     ImPlotContext& gp = *GImPlot;
     gp.PreviousItem = nullptr; // it points into the item pools freed below
+    gp.ItemCacheGeneration++;
     for (int p = 0; p < gp.Plots.GetBufSize(); ++p) {
         ImPlotPlot& plot = *gp.Plots.GetByIndex(p);
         plot.Items.Reset();
@@ -333,8 +334,8 @@ bool SetupItemSpec(ImPlotItem* item, const ImPlotSpec& spec, const ImVec4& item_
         if (just_created || s.HiddenCond == ImGuiCond_Always)
             item->Show = !s.Hidden;
     }
-    // set/override item marker
-    if (item_mkr != ImPlotMarker_Invalid) {
+    // set/override item marker (None hides the markers of this call only, the item keeps its marker)
+    if (item_mkr != ImPlotMarker_Invalid && item_mkr != ImPlotMarker_None) {
         if (item_mkr != ImPlotMarker_Auto) {
             item->Marker = item_mkr;
         }
@@ -354,7 +355,7 @@ bool SetupItemSpec(ImPlotItem* item, const ImPlotSpec& spec, const ImVec4& item_
     s.Spec.LineColor = IsColorAuto(s.Spec.LineColor) ? item_color : s.Spec.LineColor;
     s.Spec.FillColor = IsColorAuto(s.Spec.FillColor) ? item_color : s.Spec.FillColor;
     s.Spec.FillColor.w *= s.Spec.FillAlpha;
-    s.Spec.Marker = item->Marker;
+    s.Spec.Marker = item_mkr == ImPlotMarker_None ? ImPlotMarker_None : item->Marker;
     s.Spec.MarkerLineColor = IsColorAuto(s.Spec.MarkerLineColor) ? s.Spec.LineColor : s.Spec.MarkerLineColor;
     s.Spec.MarkerFillColor = IsColorAuto(s.Spec.MarkerFillColor) ? s.Spec.LineColor : s.Spec.MarkerFillColor;
     s.Spec.MarkerFillColor.w *= s.Spec.FillAlpha;

@@ -333,7 +333,7 @@ struct GetterIdxColor {
         if (Alpha < 1.0f) {
             ImVec4 col_vec = ImGui::ColorConvertU32ToFloat4(col);
             col_vec.w *= Alpha;
-            col = ImGui::GetColorU32(col_vec);
+            col = ImGui::ColorConvertFloat4ToU32(col_vec);
         }
         return col;
     }
