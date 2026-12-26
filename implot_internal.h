@@ -1273,6 +1273,7 @@ struct ImPlotContext {
     ImPlotItemGroup*      CurrentItems;
     ImPlotItem*           CurrentItem;
     ImPlotItem*           PreviousItem;
+    int                   ItemCacheGeneration; // incremented by BustItemCache(), compared by extensions with their own items (e.g. ImPlot3D)
 
     // Tick Marks and Labels
     ImPlotTicker CTicker;
@@ -1520,7 +1521,8 @@ IMPLOT_API ImVec4 GetAutoColor(ImPlotCol idx);
 
 // Returns the style color whether it is automatic or custom set
 static inline ImVec4 GetStyleColorVec4(ImPlotCol idx) { return IsColorAuto(idx) ? GetAutoColor(idx) : GImPlot->Style.Colors[idx]; }
-static inline ImU32  GetStyleColorU32(ImPlotCol idx)  { return ImGui::ColorConvertFloat4ToU32(GetStyleColorVec4(idx)); }
+// Returns the style color with the ImGui style alpha applied, ready to draw
+static inline ImU32  GetStyleColorU32(ImPlotCol idx)  { return ImGui::GetColorU32(GetStyleColorVec4(idx)); }
 
 // Draws vertical text. The position is the bottom left of the text rect.
 IMPLOT_API void AddTextVertical(ImDrawList *DrawList, ImVec2 pos, ImU32 col, const char* text_begin, const char* text_end = nullptr);

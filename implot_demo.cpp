@@ -1239,7 +1239,7 @@ IMPLOT_DEMO_TYPE_GATED(Demo_PerIndexColors_ColorfulBars_) {
         // Colormap colors for Horizontal
         float t = i / 9.0f;
         ImVec4 color = ImPlot::SampleColormap(t, ImPlotColormap_Viridis);
-        colors_bars_h[i] = ImGui::GetColorU32(color);
+        colors_bars_h[i] = ImGui::ColorConvertFloat4ToU32(color);
     }
 
     if (ImPlot::BeginPlot("Colorful Bar Plot")) {
@@ -1275,7 +1275,7 @@ void Demo_PerIndexColors() {
         // Colormap colors for g(x)
         float t = i / 19.0f;
         ImVec4 color = ImPlot::SampleColormap(t, ImPlotColormap_Viridis);
-        colors2[i] = ImGui::GetColorU32(color);
+        colors2[i] = ImGui::ColorConvertFloat4ToU32(color);
     }
     if (ImPlot::BeginPlot("Colorful Lines")) {
         ImPlot::SetupAxes("x","y");
@@ -1311,7 +1311,7 @@ void Demo_PerIndexColors() {
         // Colormap colors for Overlapping
         float t = i / 1000.0f;
         ImVec4 color = ImPlot::SampleColormap(t, ImPlotColormap_Viridis);
-        colors_shaded2[i] = ImGui::GetColorU32(color);
+        colors_shaded2[i] = ImGui::ColorConvertFloat4ToU32(color);
     }
     static ImPlotSpec spec_shaded(ImPlotProp_FillAlpha, 0.25f);
 
@@ -1361,7 +1361,7 @@ void Demo_PerIndexColors() {
         // Colormap colors (Viridis)
         float t = i / 49.0f;
         ImVec4 color = ImPlot::SampleColormap(t, ImPlotColormap_Viridis);
-        colors_scatter2[i] = ImGui::GetColorU32(color);
+        colors_scatter2[i] = ImGui::ColorConvertFloat4ToU32(color);
         // Random sizes between 2 and 6
         sizes_scatter2[i] = 2.0f + 4.0f * ((float)rand() / (float)RAND_MAX);
     }
@@ -1401,7 +1401,7 @@ void Demo_PerIndexColors() {
         // Colormap colors for Data 2
         float t = i / 19.0f;
         ImVec4 color = ImPlot::SampleColormap(t, ImPlotColormap_Viridis);
-        colors2_bubble[i] = ImGui::GetColorU32(color);
+        colors2_bubble[i] = ImGui::ColorConvertFloat4ToU32(color);
     }
 
     if (ImPlot::BeginPlot("Colorful Bubbles", ImVec2(-1,0), ImPlotFlags_Equal)) {
@@ -1433,7 +1433,7 @@ void Demo_PerIndexColors() {
         // Colormap colors for Pre Step
         float t = i / 20.0f;
         ImVec4 color = ImPlot::SampleColormap(t, ImPlotColormap_Viridis);
-        colors2_stairs[i] = ImGui::GetColorU32(color);
+        colors2_stairs[i] = ImGui::ColorConvertFloat4ToU32(color);
     }
     static ImPlotStairsFlags flags_stairs = 0;
     CHECKBOX_FLAG(flags_stairs, ImPlotStairsFlags_Shaded);
@@ -1489,7 +1489,7 @@ void Demo_PerIndexColors() {
         // Colormap colors for Stems 2
         float t = i / 50.0f;
         ImVec4 color = ImPlot::SampleColormap(t, ImPlotColormap_Viridis);
-        colors2_stems[i] = ImGui::GetColorU32(color);
+        colors2_stems[i] = ImGui::ColorConvertFloat4ToU32(color);
     }
 
     if (ImPlot::BeginPlot("Colorful Stem Plots")) {
@@ -1527,7 +1527,7 @@ void Demo_PerIndexColors() {
             vals2[i] = 1.0 + i * 1.0;
             float t = i / 7.0f;
             ImVec4 color = ImPlot::SampleColormap(t, ImPlotColormap_Jet);
-            colors_infline_rainbow[i] = ImGui::GetColorU32(color);
+            colors_infline_rainbow[i] = ImGui::ColorConvertFloat4ToU32(color);
         }
         ImPlot::PlotInfLines("Rainbow Horizontal", vals2, 8, {
             ImPlotProp_LineColors, colors_infline_rainbow,
@@ -1541,7 +1541,7 @@ void Demo_PerIndexColors() {
             vals3[i] = 1.5 + i * 1.5;
             float t = i / 5.0f;
             ImVec4 color = ImPlot::SampleColormap(t, ImPlotColormap_Plasma);
-            colors_infline_viridis[i] = ImGui::GetColorU32(color);
+            colors_infline_viridis[i] = ImGui::ColorConvertFloat4ToU32(color);
         }
         ImPlot::PlotInfLines("Plasma Vertical", vals3, 6, {
             ImPlotProp_LineColors, colors_infline_viridis,
@@ -2720,8 +2720,8 @@ void Demo_CustomRendering() {
         ImVec2 rmin = ImPlot::PlotToPixels(ImPlotPoint(0.25f, 0.75f));
         ImVec2 rmax = ImPlot::PlotToPixels(ImPlotPoint(0.75f, 0.25f));
         ImPlot::PushPlotClipRect();
-        ImPlot::GetPlotDrawList()->AddCircleFilled(cntr,20,IM_COL32(255,255,0,255),20);
-        ImPlot::GetPlotDrawList()->AddRect(rmin, rmax, IM_COL32(128,0,255,255));
+        ImPlot::GetPlotDrawList()->AddCircleFilled(cntr,20,ImGui::GetColorU32(IM_COL32(255,255,0,255)),20);
+        ImPlot::GetPlotDrawList()->AddRect(rmin, rmax, ImGui::GetColorU32(IM_COL32(128,0,255,255)));
         ImPlot::PopPlotClipRect();
         ImPlot::EndPlot();
     }
@@ -3121,7 +3121,7 @@ void PlotCandlestick(const char* label_id, const double* xs, const double* opens
         float  tool_t       = ImPlot::GetPlotPos().y;
         float  tool_b       = tool_t + ImPlot::GetPlotSize().y;
         ImPlot::PushPlotClipRect();
-        draw_list->AddRectFilled(ImVec2(tool_l, tool_t), ImVec2(tool_r, tool_b), IM_COL32(128,128,128,64));
+        draw_list->AddRectFilled(ImVec2(tool_l, tool_t), ImVec2(tool_r, tool_b), ImGui::GetColorU32(IM_COL32(128,128,128,64)));
         ImPlot::PopPlotClipRect();
         // find mouse location index
         int idx = BinarySearch(xs, 0, count - 1, mouse.x);

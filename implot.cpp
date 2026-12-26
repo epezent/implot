@@ -32,6 +32,9 @@ Below is a change-log of API breaking changes only. If you are using one of the 
 When you are not sure about a old symbol or function name, try using the Search/Find function of your IDE to look for comments or references in all implot files.
 You can read releases logs https://github.com/epezent/implot/releases for more details.
 
+- 2026/12/26 (1.2) - The whole plot now fades with the ImGui style alpha (ImGuiStyle::Alpha, which BeginDisabled also lowers). It is applied for you to every color passed to ImPlot, including
+                     LineColors, FillColors, MarkerLineColors and MarkerFillColors in ImPlotSpec. If you built these arrays with `ImGui::GetColorU32`, which already applies the style alpha, use
+                     `ImGui::ColorConvertFloat4ToU32` instead or they will fade twice. Colors that you draw yourself on GetPlotDrawList() still need `ImGui::GetColorU32`.
 - 2026/02/12 (1.0) - ImPlotSpec replaces the SetNextXXX style functions. The guide below shows show to migrate from SetNextXXX to ImPlotSpec.
                         - `SetNextLineStyle` has been removed, styling should be set via ImPlotSpec.
                           ```
@@ -668,8 +671,9 @@ bool ShowLegendEntries(ImPlotItemGroup& items, const ImRect& legend_bb, bool hov
     const float txt_ht      = ImGui::GetTextLineHeight();
     const float icon_size   = txt_ht;
     const float icon_shrink = 2;
-    ImU32 col_txt           = GetStyleColorU32(ImPlotCol_LegendText);
-    ImU32 col_txt_dis       = ImAlphaU32(col_txt, 0.25f);
+    // ImAlphaU32 and ImMixU32 need plain colors, so the ImGui style alpha is applied last
+    ImU32 col_txt           = ImGui::ColorConvertFloat4ToU32(GetStyleColorVec4(ImPlotCol_LegendText));
+    ImU32 col_txt_dis       = ImGui::GetColorU32(ImAlphaU32(col_txt, 0.25f));
     // render each legend item
     float sum_label_width = 0;
     bool any_item_hovered = false;
@@ -728,7 +732,7 @@ bool ShowLegendEntries(ImPlotItemGroup& items, const ImRect& legend_bb, bool hov
             item->LegendHoverRect.Min = icon_bb.Min;
             item->LegendHoverRect.Max = label_bb.Max;
             item->LegendHovered = true;
-            col_txt_hl = ImMixU32(col_txt, col_item, 64);
+            col_txt_hl = ImGui::GetColorU32(ImMixU32(col_txt, col_item, 64));
             any_item_hovered = true;
         }
         else {
@@ -736,11 +740,11 @@ bool ShowLegendEntries(ImPlotItemGroup& items, const ImRect& legend_bb, bool hov
         }
         ImU32 col_icon;
         if (item_hld)
-            col_icon = item->Show ? ImAlphaU32(col_item,0.5f) : ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.5f);
+            col_icon = item->Show ? ImGui::GetColorU32(ImAlphaU32(col_item,0.5f)) : ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.5f);
         else if (item_hov)
-            col_icon = item->Show ? ImAlphaU32(col_item,0.75f) : ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.75f);
+            col_icon = item->Show ? ImGui::GetColorU32(ImAlphaU32(col_item,0.75f)) : ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.75f);
         else
-            col_icon = item->Show ? col_item : col_txt_dis;
+            col_icon = item->Show ? ImGui::GetColorU32(col_item) : col_txt_dis;
 
         DrawList.AddRectFilled(icon_bb.Min, icon_bb.Max, col_icon);
         const char* text_display_end = ImGui::FindRenderedTextEnd(label, nullptr);
@@ -2889,7 +2893,7 @@ void SetupFinish() {
         if ((ax.Hovered || ax.Held) && !plot.Held && !ImHasFlag(ax.Flags, ImPlotAxisFlags_NoHighlight))
             DrawList.AddRectFilled(ax.HoverRect.Min, ax.HoverRect.Max, ax.Held ? ax.ColorAct : ax.ColorHov);
         else if (ax.ColorHiLi != IM_COL32_BLACK_TRANS) {
-            DrawList.AddRectFilled(ax.HoverRect.Min, ax.HoverRect.Max, ax.ColorHiLi);
+            DrawList.AddRectFilled(ax.HoverRect.Min, ax.HoverRect.Max, ImGui::GetColorU32(ax.ColorHiLi));
             ax.ColorHiLi = IM_COL32_BLACK_TRANS;
         }
         else if (ax.ColorBg != IM_COL32_BLACK_TRANS) {
@@ -2938,7 +2942,7 @@ void SetupFinish() {
         if ((ax.Hovered || ax.Held) && !plot.Held && !ImHasFlag(ax.Flags, ImPlotAxisFlags_NoHighlight))
             DrawList.AddRectFilled(ax.HoverRect.Min, ax.HoverRect.Max, ax.Held ? ax.ColorAct : ax.ColorHov);
         else if (ax.ColorHiLi != IM_COL32_BLACK_TRANS) {
-            DrawList.AddRectFilled(ax.HoverRect.Min, ax.HoverRect.Max, ax.ColorHiLi);
+            DrawList.AddRectFilled(ax.HoverRect.Min, ax.HoverRect.Max, ImGui::GetColorU32(ax.ColorHiLi));
             ax.ColorHiLi = IM_COL32_BLACK_TRANS;
         }
         else if (ax.ColorBg != IM_COL32_BLACK_TRANS) {
@@ -3612,8 +3616,8 @@ bool BeginSubplots(const char* title, int rows, int cols, const ImVec2& size, Im
     // render splitters
     if (!ImHasFlag(subplot.Flags, ImPlotSubplotFlags_NoResize)) {
         ImDrawList& DrawList = *ImGui::GetWindowDrawList();
-        const ImU32 hov_col = ImGui::ColorConvertFloat4ToU32(GImGui->Style.Colors[ImGuiCol_SeparatorHovered]);
-        const ImU32 act_col = ImGui::ColorConvertFloat4ToU32(GImGui->Style.Colors[ImGuiCol_SeparatorActive]);
+        const ImU32 hov_col = ImGui::GetColorU32(ImGuiCol_SeparatorHovered);
+        const ImU32 act_col = ImGui::GetColorU32(ImGuiCol_SeparatorActive);
         float xpos = subplot.GridRect.Min.x;
         float ypos = subplot.GridRect.Min.y;
         int separator = 1;
@@ -3991,7 +3995,7 @@ void AnnotationV(double x, double y, const ImVec4& col, const ImVec2& offset, bo
     SetupLock();
     ImVec2 pos = PlotToPixels(x,y,IMPLOT_AUTO,IMPLOT_AUTO);
     ImU32  bg  = ImGui::GetColorU32(col);
-    ImU32  fg  = col.w == 0 ? GetStyleColorU32(ImPlotCol_InlayText) : CalcTextColor(col);
+    ImU32  fg  = col.w == 0 ? GetStyleColorU32(ImPlotCol_InlayText) : ImGui::GetColorU32(CalcTextColor(col));
     gp.Annotations.AppendV(pos, offset, bg, fg, clamp, fmt, args);
 }
 
@@ -4006,7 +4010,7 @@ void TagV(ImAxis axis, double v, const ImVec4& col, const char* fmt, va_list arg
     ImPlotContext& gp = *GImPlot;
     SetupLock();
     ImU32 bg = ImGui::GetColorU32(col);
-    ImU32 fg = col.w == 0 ? GetStyleColorU32(ImPlotCol_AxisText) : CalcTextColor(col);
+    ImU32 fg = col.w == 0 ? GetStyleColorU32(ImPlotCol_AxisText) : ImGui::GetColorU32(CalcTextColor(col));
     gp.Tags.AppendV(axis,v,bg,fg,fmt,args);
 }
 
@@ -4085,7 +4089,7 @@ bool DragPoint(int n_id, double* x, double* y, const ImVec4& col, float radius, 
     const bool move_allowed = !ImHasFlag(flags, ImPlotDragToolFlags_NoMove);
     const float grab_half_size = ImMax(DRAG_GRAB_HALF_SIZE, radius);
     const ImVec4 color = IsColorAuto(col) ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : col;
-    const ImU32 col32 = ImGui::ColorConvertFloat4ToU32(color);
+    const ImU32 col32 = ImGui::GetColorU32(color);
 
     ImVec2 pos = PlotToPixels(*x,*y,IMPLOT_AUTO,IMPLOT_AUTO);
     const ImGuiID id = ImGui::GetCurrentWindow()->GetID(n_id);
@@ -4158,7 +4162,7 @@ bool DragLineX(int n_id, double* value, const ImVec4& col, float thickness, ImPl
 
     float len = gp.Style.MajorTickLen.x;
     ImVec4 color = IsColorAuto(col) ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : col;
-    ImU32 col32 = ImGui::ColorConvertFloat4ToU32(color);
+    ImU32 col32 = ImGui::GetColorU32(color);
 
     bool modified = false;
     if (move_allowed && held && ImGui::IsMouseDragging(0)) {
@@ -4217,7 +4221,7 @@ bool DragLineY(int n_id, double* value, const ImVec4& col, float thickness, ImPl
 
     float len = gp.Style.MajorTickLen.y;
     ImVec4 color = IsColorAuto(col) ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : col;
-    ImU32 col32 = ImGui::ColorConvertFloat4ToU32(color);
+    ImU32 col32 = ImGui::GetColorU32(color);
 
     bool modified = false;
     if (move_allowed && held && ImGui::IsMouseDragging(0)) {
@@ -4274,9 +4278,9 @@ bool DragRect(int n_id, double* x_min, double* y_min, double* x_max, double* y_m
     }
 
     ImVec4 color = IsColorAuto(col) ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : col;
-    ImU32 col32 = ImGui::ColorConvertFloat4ToU32(color);
+    ImU32 col32 = ImGui::GetColorU32(color);
     color.w *= 0.25f;
-    ImU32 col32_a = ImGui::ColorConvertFloat4ToU32(color);
+    ImU32 col32_a = ImGui::GetColorU32(color);
     const ImGuiID id = ImGui::GetCurrentWindow()->GetID(n_id);
 
     bool modified = false;
@@ -4805,6 +4809,8 @@ void RenderColorBar(const ImU32* colors, int size, ImDrawList& DrawList, const I
                 col1 = colors[i];
                 col2 = continuous ? colors[i+1] : col1;
             }
+            col1 = ImGui::GetColorU32(col1);
+            col2 = ImGui::GetColorU32(col2);
             DrawList.AddRectFilledMultiColor(rect.Min, rect.Max, col1, col1, col2, col2);
             rect.TranslateY(step);
         }
@@ -4821,6 +4827,8 @@ void RenderColorBar(const ImU32* colors, int size, ImDrawList& DrawList, const I
                 col1 = colors[i];
                 col2 = continuous ? colors[i+1] : col1;
             }
+            col1 = ImGui::GetColorU32(col1);
+            col2 = ImGui::GetColorU32(col2);
             DrawList.AddRectFilledMultiColor(rect.Min, rect.Max, col1, col2, col2, col1);
             rect.TranslateX(step);
         }
@@ -4894,7 +4902,7 @@ void ColormapScale(const char* label, double scale_min, double scale_max, const 
         const float tick_width = gp.CTicker.Ticks[i].Major ? gp.Style.MajorTickLen.y : gp.Style.MinorTickLen.y;
         const float tick_thick = gp.CTicker.Ticks[i].Major ? gp.Style.MajorTickSize.y : gp.Style.MinorTickSize.y;
         const float tick_t     = (float)((y_pos_plt - scale_min) / (scale_max - scale_min));
-        const ImU32 tick_col = CalcTextColor(gp.ColormapData.LerpTable(cmap,tick_t));
+        const ImU32 tick_col = ImGui::GetColorU32(CalcTextColor(gp.ColormapData.LerpTable(cmap,tick_t)));
         if (y_pos < bb_grad.Max.y - 2 && y_pos > bb_grad.Min.y + 2) {
             AddLineH(&DrawList,
                              opposite ? (bb_grad.Min.x+1) : (bb_grad.Max.x-1),
@@ -5036,7 +5044,7 @@ void ItemIcon(ImU32 col) {
     ImVec2 size(txt_size-4,txt_size);
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     ImVec2 pos = window->DC.CursorPos;
-    ImGui::GetWindowDrawList()->AddRectFilled(pos + ImVec2(0,2), pos + size - ImVec2(0,2), col);
+    ImGui::GetWindowDrawList()->AddRectFilled(pos + ImVec2(0,2), pos + size - ImVec2(0,2), ImGui::GetColorU32(col));
     ImGui::Dummy(size);
 }
 
@@ -5234,7 +5242,7 @@ void ShowStyleEditor(ImPlotStyle* ref) {
                 ImVec4 temp = GetStyleColorVec4(i);
                 const bool is_auto = IsColorAuto(i);
                 if (!is_auto)
-                    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 0.25f);
+                    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.25f);
                 if (ImGui::Button("Auto")) {
                     if (is_auto)
                         style.Colors[i] = temp;
@@ -5295,7 +5303,7 @@ void ShowStyleEditor(ImPlotStyle* ref) {
 
                 const char* name = GetColormapName(i);
                 if (!selected)
-                    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 0.25f);
+                    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * 0.25f);
                 if (ImGui::Button(name, ImVec2(100,0))) {
                     gp.Style.Colormap = i;
                     BustItemCache();

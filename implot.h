@@ -517,6 +517,9 @@ enum ImPlotBin_ {
 //      ImPlotProp_Marker, ImPlotMarker_Circle,
 //      ImPlotProp_Flags, (ImPlotItemFlags)ImPlotItemFlags_NoLegend | ImPlotLineFlags_Segments
 //    });
+//
+// Give plain colors, also in the LineColors, FillColors, MarkerLineColors and MarkerFillColors arrays: ImGuiStyle::Alpha is
+// applied for you. Fill the arrays with ImGui::ColorConvertFloat4ToU32, not ImGui::GetColorU32, or they will fade twice.
 struct ImPlotSpec {
     ImVec4          LineColor       = IMPLOT_AUTO_COL;       // line color (applies to lines, bar edges); IMPLOT_AUTO_COL will use next Colormap color or current item color
     ImU32*          LineColors      = nullptr;               // array of colors for each line; if nullptr, use LineColor for all lines
