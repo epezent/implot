@@ -1137,7 +1137,8 @@ template <typename _Getter>
 struct RendererRectC : RendererBase {
     RendererRectC(const _Getter& getter) :
         RendererBase(getter.Count, 6, 4),
-        Getter(getter)
+        Getter(getter),
+        Fade(ImGui::GetStyle().Alpha < 1.0f)
     {}
     void Init(ImDrawList& draw_list) const {
         UV = draw_list._Data->TexUvWhitePixel;
@@ -1148,10 +1149,11 @@ struct RendererRectC : RendererBase {
         ImVec2 P2 = this->Transformer(rect.Pos.x + rect.HalfSize.x , rect.Pos.y + rect.HalfSize.y);
         if ((rect.Color & IM_COL32_A_MASK) == 0 || !cull_rect.Overlaps(ImRect(ImMin(P1, P2), ImMax(P1, P2))))
             return false;
-        PrimRectFill(draw_list,P1,P2,rect.Color,UV);
+        PrimRectFill(draw_list,P1,P2,Fade ? ImGui::GetColorU32(rect.Color) : rect.Color,UV);
         return true;
     }
     const _Getter& Getter;
+    const bool Fade;
     mutable ImVec2 UV;
 };
 
@@ -2586,7 +2588,7 @@ void PlotPieChartEx(const char* const label_ids[], IndexerIdx<T> indexer, ImPlot
         if (BeginItemEx(label_ids[i], FitterRect(Pmin, Pmax), spec)) {
             const bool hovered = ImPlot::IsLegendEntryHovered(label_ids[i]) && ImHasFlag(spec.Flags, ImPlotPieChartFlags_Exploding);
             if (sum > 0.0) {
-                ImU32 col = GetCurrentItem()->Color;
+                ImU32 col = ImGui::GetColorU32(GetCurrentItem()->Color);
                 if (percent < 0.5) {
                     RenderPieSlice(draw_list, center, radius, a0, a1, col, spec.Flags, hovered);
                 }
@@ -2649,7 +2651,7 @@ void PlotPieChart(const char* const label_ids[], const T* values, int count, dou
                     const bool hovered = ImPlot::IsLegendEntryHovered(label_ids[i]) && ImHasFlag(spec.Flags, ImPlotPieChartFlags_Exploding);
                     const double offset = (hovered ? 0.6 : 0.5) * radius;
                     ImVec2 pos = PlotToPixels(center.x + offset * cos(angle), center.y + offset * sin(angle), IMPLOT_AUTO, IMPLOT_AUTO);
-                    ImU32 col = CalcTextColor(ImGui::ColorConvertU32ToFloat4(item->Color));
+                    ImU32 col = ImGui::GetColorU32(CalcTextColor(ImGui::ColorConvertU32ToFloat4(item->Color)));
                     draw_list.AddText(pos - size * 0.5f, col, buffer);
                 }
                 a0 = a1;
@@ -2749,7 +2751,7 @@ void RenderHeatmap(ImDrawList& draw_list, IndexerIdx<T> indexer, int rows, int c
     if (scale_min == scale_max) {
         ImVec2 a = transformer(bounds_min);
         ImVec2 b = transformer(bounds_max);
-        ImU32  col = GetColormapColorU32(0,gp.Style.Colormap);
+        ImU32  col = ImGui::GetColorU32(GetColormapColorU32(0,gp.Style.Colormap));
         // ImDrawList::AddRectFilled expects p_min upper-left and p_max lower-right (ImGui 1.93 culls negative-extent rects)
         draw_list.AddRectFilled(ImMin(a, b), ImMax(a, b), col);
         return;
@@ -2782,7 +2784,7 @@ void RenderHeatmap(ImDrawList& draw_list, IndexerIdx<T> indexer, int rows, int c
                     ImVec2 size = ImGui::CalcTextSize(buff);
                     double t = ImClamp(ImRemap01((double)indexer[i], scale_min, scale_max),0.0,1.0);
                     ImVec4 color = SampleColormap((float)t);
-                    ImU32 col = CalcTextColor(color);
+                    ImU32 col = ImGui::GetColorU32(CalcTextColor(color));
                     draw_list.AddText(px - size * 0.5f, col, buff);
                     i++;
                 }
@@ -2800,7 +2802,7 @@ void RenderHeatmap(ImDrawList& draw_list, IndexerIdx<T> indexer, int rows, int c
                     ImVec2 size = ImGui::CalcTextSize(buff);
                     double t = ImClamp(ImRemap01((double)indexer[i], scale_min, scale_max),0.0,1.0);
                     ImVec4 color = SampleColormap((float)t);
-                    ImU32 col = CalcTextColor(color);
+                    ImU32 col = ImGui::GetColorU32(CalcTextColor(color));
                     draw_list.AddText(px - size * 0.5f, col, buff);
                     i++;
                 }
@@ -3095,7 +3097,7 @@ void PlotImage(const char* label_id, ImTextureID tex_ref, const ImPlotPoint& bmi
         ImVec2 p1 = PlotToPixels(bmin.x, bmax.y,IMPLOT_AUTO,IMPLOT_AUTO);
         ImVec2 p2 = PlotToPixels(bmax.x, bmin.y,IMPLOT_AUTO,IMPLOT_AUTO);
         PushPlotClipRect();
-        draw_list.AddImage(tex_ref, p1, p2, uv0, uv1, tint_col32);
+        draw_list.AddImage(tex_ref, p1, p2, uv0, uv1, ImGui::GetColorU32(tint_col));
         PopPlotClipRect();
         EndItem();
     }

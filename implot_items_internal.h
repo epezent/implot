@@ -326,7 +326,7 @@ struct GetterConstColor {
 };
 
 struct GetterIdxColor {
-    GetterIdxColor(const ImU32* data, int count, float alpha = 1.0f) : Data(data), Count(count), Alpha(alpha) { }
+    GetterIdxColor(const ImU32* data, int count, float alpha = 1.0f) : Data(data), Count(count), Alpha(alpha * ImGui::GetStyle().Alpha) { }
     template <typename I> IMPLOT_INLINE ImU32 operator[](I idx) const {
         IM_ASSERT(idx >= 0 && idx < Count);
         ImU32 col = Data[idx];
@@ -339,7 +339,7 @@ struct GetterIdxColor {
     }
     const ImU32* Data;
     const int Count;
-    const float Alpha;
+    const float Alpha; // includes the ImGui style alpha
 };
 
 //-----------------------------------------------------------------------------
