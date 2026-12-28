@@ -191,6 +191,7 @@ enum ImPlotAxisFlags_ {
     ImPlotAxisFlags_LockMin          = 1 << 14, // the axis minimum value will be locked when panning/zooming
     ImPlotAxisFlags_LockMax          = 1 << 15, // the axis maximum value will be locked when panning/zooming
     ImPlotAxisFlags_TickLabelsInside = 1 << 16, // axis tick labels will be drawn inside the plot area (applies only to the innermost axes)
+    ImPlotAxisFlags_VerticalLabels   = 1 << 17, // rotate X-axis tick labels 90 degrees counterclockwise
     ImPlotAxisFlags_Lock             = ImPlotAxisFlags_LockMin | ImPlotAxisFlags_LockMax,
     ImPlotAxisFlags_NoDecorations    = ImPlotAxisFlags_NoLabel | ImPlotAxisFlags_NoGridLines | ImPlotAxisFlags_NoTickMarks | ImPlotAxisFlags_NoTickLabels,
     ImPlotAxisFlags_AuxDefault       = ImPlotAxisFlags_NoGridLines | ImPlotAxisFlags_Opposite

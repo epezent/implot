@@ -591,6 +591,7 @@ struct ImPlotTick
 {
     double PlotPos;
     float  PixelPos;
+    float  UnitPos = 0; // unrounded fraction of the axis span used for Y label spacing
     ImVec2 LabelSize;
     int    TextOffset;
     bool   Major;
@@ -625,7 +626,12 @@ struct ImPlotTicker {
     ImGuiTextBuffer      TextBuffer;
     ImVec2               MaxSize;
     ImVec2               LateSize;
+    float                FixedHeight;      // unrotated tags and the normal tick row height
+    float                FirstLevelHeight; // height of the first row of vertical tick labels
+    int                  FirstMajorIdx;    // first major tick of an unpruned automatic Y axis
+    float                FullLabelHeight;
     int                  Levels;
+    bool                 VerticalLabels;
 
     ImPlotTicker() {
         Reset();
@@ -680,8 +686,13 @@ struct ImPlotTicker {
         Ticks.shrink(0);
         TextBuffer.Buf.shrink(0);
         MaxSize = LateSize;
+        FixedHeight = LateSize.y;
+        FirstLevelHeight = 0;
+        FirstMajorIdx = -1;
+        FullLabelHeight = 0;
         LateSize = ImVec2(0,0);
         Levels = 1;
+        VerticalLabels = false;
     }
 
     int TickCount() const {
@@ -885,13 +896,19 @@ struct ImPlotAxis
         }
     }
 
-    inline float PlotToPixels(double plt) const {
+    inline float PlotToPixels(double plt, float* unit = nullptr) const {
+        return PlotToPixels(plt, PixelMin, ScaleToPixel, unit);
+    }
+
+    inline float PlotToPixels(double plt, float start, double scale, float* unit) const {
         if (TransformForward != nullptr) {
             double s = TransformForward(plt, TransformData);
             double t = (s - ScaleMin) / (ScaleMax - ScaleMin);
             plt      = Range.Min + Range.Size() * t;
         }
-        return (float)(PixelMin + ScaleToPixel * (plt - Range.Min));
+        if (unit)
+            *unit = (float)((plt - Range.Min) / Range.Size());
+        return (float)(start + scale * (plt - Range.Min));
     }
 
 
@@ -990,11 +1007,24 @@ struct ImPlotAlignmentData {
     float PadB;
     float PadAMax;
     float PadBMax;
+    // Keep both sizes so a resized row can restore previously hidden labels together.
+    struct VerticalMargins {
+        ImVec2 Full, Used; // x = top, y = bottom
+        float MinHeight = 0; // space needed by ticks inside the aligned plot area
+        bool Active() const { return Full.x > 0 || Full.y > 0; }
+        float Fit(int side, float available) const {
+            if (Full[side] <= available)
+                return Full[side];
+            // On shrink, share the same budget until all plots have measured
+            // which shorter labels still fit. Only their actual sizes persist.
+            return ImMin(Used[side], available);
+        }
+    } Margins, NextMargins;
     ImPlotAlignmentData() {
         Vertical    = true;
         PadA = PadB = PadAMax = PadBMax = 0;
     }
-    void Begin() { PadAMax = PadBMax = 0; }
+    void Begin() { PadAMax = PadBMax = 0; NextMargins = VerticalMargins(); }
     void Update(float& pad_a, float& pad_b, float& delta_a, float& delta_b) {
         float bak_a = pad_a; float bak_b = pad_b;
         if (PadAMax < pad_a) { PadAMax = pad_a; }
@@ -1002,8 +1032,8 @@ struct ImPlotAlignmentData {
         if (pad_a < PadA)    { pad_a = PadA; delta_a = pad_a - bak_a; } else { delta_a = 0; }
         if (pad_b < PadB)    { pad_b = PadB; delta_b = pad_b - bak_b; } else { delta_b = 0; }
     }
-    void End()   { PadA = PadAMax; PadB = PadBMax;      }
-    void Reset() { PadA = PadB = PadAMax = PadBMax = 0; }
+    void End()   { PadA = PadAMax; PadB = PadBMax; Margins = NextMargins; }
+    void Reset() { PadA = PadB = PadAMax = PadBMax = 0; Margins = NextMargins = VerticalMargins(); }
 };
 
 // State information for Plot items
@@ -1296,6 +1326,9 @@ struct ImPlotContext {
     ImVector<double>   TempDouble1, TempDouble2;
     ImVector<int>      TempInt1;
     ImVector<ImRect>   TempRect1;
+    ImVector<const ImPlotTick*> TempTicks;
+    struct PendingPlot { ImGuiID ID; ImPlotAlignmentData* Row; };
+    ImVector<PendingPlot> PendingPlots;
 
     // Misc
     int                DigitalPlotItemCnt;
