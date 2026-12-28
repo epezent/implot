@@ -426,6 +426,22 @@ void AddTextVertical(ImDrawList *DrawList, ImVec2 pos, ImU32 col, const char *te
     DrawList->PrimUnreserve(chars_skp*6, chars_skp*4);
 }
 
+// Rotate a multiline block about its bottom left, advancing one column per line.
+static void AddVerticalTickLabel(ImDrawList* draw_list, ImVec2 pos, ImU32 color, const char* text) {
+    while (*text) {
+        const char* end = strchr(text, '\n');
+        const char* line_end = end ? end : text + strlen(text);
+        if (line_end > text && line_end[-1] == '\r')
+            --line_end;
+        if (line_end > text)
+            AddTextVertical(draw_list, pos, color, text, line_end);
+        if (!end)
+            break;
+        pos.x += ImGui::GetTextLineHeight();
+        text = end + 1;
+    }
+}
+
 void AddTextCentered(ImDrawList* DrawList, ImVec2 top_center, ImU32 col, const char* text_begin, const char* text_end) {
     float txt_ht = ImGui::GetTextLineHeight();
     const char* title_end = ImGui::FindRenderedTextEnd(text_begin, text_end);
@@ -872,6 +888,13 @@ ImVec2 AddTicksLinear(const ImPlotRange& range, int n_major, int n_minor, ImPlot
     return total_size;
 }
 
+static void PruneLinearTickLabels(ImPlotTicker& ticker, int idx0, int first_major_idx) {
+    for (int i = first_major_idx-1; i >= idx0; i -= 2)
+        ticker.Ticks[i].ShowLabel = false;
+    for (int i = first_major_idx+1; i < ticker.TickCount(); i += 2)
+        ticker.Ticks[i].ShowLabel = false;
+}
+
 void Locator_Default(ImPlotTicker& ticker, const ImPlotRange& range, float pixels, bool vertical, ImPlotFormatter formatter, void* formatter_data) {
     if (range.Min == range.Max)
         return;
@@ -881,12 +904,12 @@ void Locator_Default(ImPlotTicker& ticker, const ImPlotRange& range, float pixel
     int first_major_idx = 0;
     const ImVec2 total_size = AddTicksLinear(range, nMajor, nMinor, ticker, formatter, formatter_data, &first_major_idx);
     // prune if necessary
-    if ((!vertical && total_size.x > pixels*TICK_FILL_X) || (vertical && total_size.y > pixels*TICK_FILL_Y)) {
-        for (int i = first_major_idx-1; i >= idx0; i -= 2)
-            ticker.Ticks[i].ShowLabel = false;
-        for (int i = first_major_idx+1; i < ticker.TickCount(); i += 2)
-            ticker.Ticks[i].ShowLabel = false;
+    const float width = ticker.VerticalLabels ? total_size.y : total_size.x;
+    if ((!vertical && width > pixels*TICK_FILL_X) || (vertical && total_size.y > pixels*TICK_FILL_Y)) {
+        PruneLinearTickLabels(ticker, idx0, first_major_idx);
     }
+    else if (vertical && idx0 == 0)
+        ticker.FirstMajorIdx = first_major_idx;
 }
 
 bool CalcLogarithmicExponents(const ImPlotRange& range, float pix, bool vertical, int& exp_min, int& exp_max, int& exp_step) {
@@ -1288,7 +1311,9 @@ int FormatDateTime(const ImPlotTime& t, char* buffer, int size, ImPlotDateTimeSp
     return written;
 }
 
-inline float GetDateTimeWidth(ImPlotDateTimeSpec fmt) {
+inline float GetDateTimeWidth(ImPlotDateTimeSpec fmt, bool vertical_labels) {
+    if (vertical_labels)
+        return ImGui::GetTextLineHeight();
     static const ImPlotTime t_max_width = MakeTime(2888, 12, 22, 12, 58, 58, 888888); // best guess at time that maximizes pixel width
     char buffer[32];
     FormatDateTime(t_max_width, buffer, 32, fmt);
@@ -1379,9 +1404,9 @@ void Locator_Time(ImPlotTicker& ticker, const ImPlotRange& range, float pixels, 
         // pixels per major (level 1) division
         const float pix_per_major_div = pixels / (float)(range.Size() / TimeUnitSpans[unit1]);
         // nominal pixels taken up by labels
-        const float fmt0_width = GetDateTimeWidth(fmt0);
-        const float fmt1_width = GetDateTimeWidth(fmt1);
-        const float fmtf_width = GetDateTimeWidth(fmtf);
+        const float fmt0_width = GetDateTimeWidth(fmt0, ticker.VerticalLabels);
+        const float fmt1_width = GetDateTimeWidth(fmt1, ticker.VerticalLabels);
+        const float fmtf_width = GetDateTimeWidth(fmtf, ticker.VerticalLabels);
         // the maximum number of minor (level 0) labels that can fit between major (level 1) divisions
         const int   minor_per_major   = (int)(max_density * pix_per_major_div / fmt0_width);
         // the minor step size (level 0)
@@ -1426,8 +1451,10 @@ void Locator_Time(ImPlotTicker& ticker, const ImPlotRange& range, float pixels, 
     }
     else {
         const ImPlotDateTimeSpec fmty = GetDateTimeFmt(TimeFormatLevel0, ImPlotTimeUnit_Yr);
-        const float label_width = GetDateTimeWidth(fmty);
-        const int   max_labels  = (int)(max_density * pixels / label_width);
+        const float label_width = GetDateTimeWidth(fmty, ticker.VerticalLabels);
+        int max_labels = (int)(max_density * pixels / label_width);
+        if (ticker.VerticalLabels)
+            max_labels = ImMax(2, max_labels);
         const int year_min      = GetYear(t_min);
         const int year_max      = GetYear(CeilTime(t_max, ImPlotTimeUnit_Yr));
         const double nice_range = NiceNum((year_max - year_min)*0.99,false);
@@ -1798,7 +1825,158 @@ static bool IsInnermostAxis(int i, bool opp, int innermost, int innermost_opp) {
         return i == innermost;
 }
 
-void PadAndDatumAxesX(ImPlotPlot& plot, float& pad_T, float& pad_B, int innermost_T, int innermost_B, ImPlotAlignmentData* align) {
+static float TickLabelLeft(float center, float width, const ImRect& bounds) {
+    return ImMax(bounds.Min.x, ImMin(center - 0.5f * width, bounds.Max.x - width));
+}
+
+static bool TickLabelOverlaps(const ImRect& rect, const ImVector<ImRect>& labels, int begin, int end) {
+    for (int i = begin; i < end; ++i)
+        if (labels[i].Overlaps(rect))
+            return true;
+    return false;
+}
+
+// Borrow at most one label gap from the outer edge of the plot. Respect
+// the frame border, axis titles and space already used by other axes.
+static float CompactTickHeight(const ImPlotAxis& axis, const ImRect& canvas) {
+    const ImPlotStyle& style = GImPlot->Style;
+    const float gap = axis.IsOpposite() ? canvas.Min.y - axis.Datum2 : axis.Datum2 - canvas.Max.y;
+    const float outer = axis.HasLabel() ? 0 : ImClamp(gap - ImGui::GetStyle().FrameBorderSize, 0.0f, style.LabelPadding.y);
+    return axis.Ticker.FixedHeight + outer + ImMax(0.0f, style.LabelPadding.y - style.PlotBorderSize);
+}
+
+// Select labels in drawing order before reserving space for each level.
+static float SizeVerticalTickLabels(ImPlotAxis& axis, const ImRect& bounds, float padding, float available) {
+    ImPlotTicker& ticker = axis.Ticker;
+    ImVector<ImRect>& labels = GImPlot->TempRect1;
+    const int begin = labels.Size;
+    float height = 0, full = 0;
+    for (int level = 0; level < ticker.Levels; ++level) {
+        const float offset = level == 0 ? 0 : height + padding;
+        const float full_offset = level == 0 ? 0 : full + padding;
+        float tallest = 0;
+        for (int i = 0; i < ticker.TickCount(); ++i) {
+            ImPlotTick& tick = ticker.Ticks[i];
+            if (tick.Level != level || !tick.ShowLabel)
+                continue;
+            tick.ShowLabel = false;
+            if (!axis.Range.Contains(tick.PlotPos))
+                continue;
+            const float x = TickLabelLeft(IM_ROUND(axis.PlotToPixels(tick.PlotPos)), tick.LabelSize.y, bounds);
+            const ImRect rect(x, offset, x + tick.LabelSize.y, offset + tick.LabelSize.x);
+            if (rect.Max.x > bounds.Max.x || TickLabelOverlaps(rect, labels, begin, labels.Size))
+                continue;
+            full = ImMax(full, full_offset + tick.LabelSize.x);
+            if (rect.Max.y > available)
+                continue;
+            tick.ShowLabel = true;
+            labels.push_back(rect);
+            tallest = ImMax(tallest, tick.LabelSize.x);
+        }
+        if (level == 0)
+            ticker.FirstLevelHeight = tallest;
+        if (tallest > 0)
+            height = offset + tallest;
+    }
+    labels.shrink(begin);
+    ticker.MaxSize.y = ImMax(ticker.FixedHeight, height);
+    return ImMax(ticker.FixedHeight, full);
+}
+
+static bool TickLabelVisible(float pixel, float low, float high) {
+    return pixel >= low - 1 && pixel <= high + 1;
+}
+
+// Test edge labels on the original span. A shorter plot changes their
+// positions, but rounding must not move labels into or out of the tolerance.
+static float ProjectTickY(const ImPlotAxis& axis, const ImRect& rect, double value, float* unit = nullptr) {
+    const float start = axis.IsInverted() ? rect.Min.y : rect.Max.y;
+    const float end = axis.IsInverted() ? rect.Max.y : rect.Min.y;
+    return IM_ROUND(axis.PlotToPixels(value, start, (end - start) / axis.Range.Size(), unit));
+}
+
+// Sort the selected Y labels by their unrounded projection, preserving the
+// tick list and the locator's choice of alternate labels on a shorter plot.
+static float MinimumTickHeightY(ImPlotAxis& axis, const ImRect& rect, bool inside, bool rendered) {
+    ImPlotTicker& ticker = axis.Ticker;
+    ImVector<const ImPlotTick*>& order = GImPlot->TempTicks;
+    order.resize(0);
+    bool sorted = true;
+    if (!rendered)
+        axis.UpdateTransformCache();
+    for (ImPlotTick& tick : ticker.Ticks) {
+        if (!tick.ShowLabel || tick.LabelSize.x <= 0)
+            continue;
+        const float pixel = rendered ? tick.PixelPos : ProjectTickY(axis, rect, tick.PlotPos, &tick.UnitPos);
+        if (!TickLabelVisible(pixel, rect.Min.y, rect.Max.y))
+            continue;
+        if (inside)
+            tick.UnitPos = ImClamp(tick.UnitPos, 0.0f, 1.0f);
+        if (order.Size && order.back()->UnitPos > tick.UnitPos)
+            sorted = false;
+        order.push_back(&tick);
+    }
+    if (!sorted)
+        qsort(order.Data, order.Size, sizeof(order[0]), [](const void* a, const void* b) {
+            const float x = (*(const ImPlotTick* const*)a)->UnitPos;
+            const float y = (*(const ImPlotTick* const*)b)->UnitPos;
+            return (x > y) - (x < y);
+        });
+
+    auto measure = [&](bool alternate) {
+        const ImPlotTick* prev = nullptr;
+        float total = 0, height = 0;
+        for (const ImPlotTick* tick : order) {
+            if (alternate && (tick->Idx - ticker.FirstMajorIdx) % 2 != 0)
+                continue;
+            total += tick->LabelSize.y;
+            if (prev && tick->UnitPos > prev->UnitPos) {
+                const float a = prev->LabelSize.y * 0.5f;
+                const float b = tick->LabelSize.y * 0.5f;
+                height = ImMax(height, (a + b) / (tick->UnitPos - prev->UnitPos));
+                if (inside) {
+                    // An end label can be pushed inward by half its height.
+                    // Checking both edges also covers an inverted axis.
+                    height = ImMax(height, (2*a + b) / tick->UnitPos);
+                    height = ImMax(height, (a + 2*b) / (1 - prev->UnitPos));
+                }
+            }
+            prev = tick;
+        }
+        return ImMax(height, total / TICK_FILL_Y);
+    };
+    ticker.FullLabelHeight = measure(false);
+    return ticker.FirstMajorIdx >= 0 ? measure(true) : ticker.FullLabelHeight;
+}
+
+static float MinimumPlotHeightY(ImPlotPlot& plot, bool rendered) {
+    int left, right;
+    FindInnermostAxesY(plot, left, right);
+    float height = 0;
+    for (int i = 0; i < IMPLOT_NUM_Y_AXES; ++i) {
+        ImPlotAxis& axis = plot.YAxis(i);
+        if (axis.Enabled && axis.HasTickLabels()) {
+            const bool inside = axis.HasTickLabelsInside() && IsInnermostAxis(i, axis.IsOpposite(), left, right);
+            height = ImMax(height, MinimumTickHeightY(axis, plot.PlotRect, inside, rendered));
+        }
+    }
+    return height;
+}
+
+// A vertical axis can appear after ordinary plots in the same row. Only
+// measure those plots if the row actually requested a shared margin.
+static void FinishVerticalMargins(ImPlotContext& gp) {
+    for (const auto& entry : gp.PendingPlots) {
+        ImPlotAlignmentData::VerticalMargins& next = entry.Row->NextMargins;
+        if (next.Active()) {
+            if (ImPlotPlot* plot = gp.Plots.GetByKey(entry.ID))
+                next.MinHeight = ImMax(next.MinHeight, MinimumPlotHeightY(*plot, true));
+        }
+    }
+    gp.PendingPlots.shrink(0);
+}
+
+void PadAndDatumAxesX(ImPlotPlot& plot, float& pad_T, float& pad_B, int innermost_T, int innermost_B, ImPlotAlignmentData* align, bool final_pass) {
 
     ImPlotContext& gp = *GImPlot;
 
@@ -1811,6 +1989,10 @@ void PadAndDatumAxesX(ImPlotPlot& plot, float& pad_T, float& pad_B, int innermos
     float last_T  = plot.AxesRect.Min.y;
     float last_B  = plot.AxesRect.Max.y;
 
+    // Measure fixed margins first, including unrotated tags.
+    int vertical_axes = 0;
+    float inside_height = 0;
+    float tick_height = 0;
     for (int i = IMPLOT_NUM_X_AXES; i-- > 0;) { // FYI: can iterate forward
         ImPlotAxis& axis = plot.XAxis(i);
         if (!axis.Enabled)
@@ -1820,6 +2002,17 @@ void PadAndDatumAxesX(ImPlotPlot& plot, float& pad_T, float& pad_B, int innermos
         const bool opp   = axis.IsOpposite();
         const bool ins   = axis.HasTickLabelsInside() && IsInnermostAxis(i, opp, innermost_B, innermost_T);
         const bool time  = axis.Scale == ImPlotScale_Time;
+        if (axis.HasTickMarks())
+            tick_height = gp.Style.MajorTickLen.x;
+        if (axis.Ticker.VerticalLabels && !ins) {
+            vertical_axes |= 1 << i;
+            // Short labels can use the normal row even when Y ticks leave no extra room.
+            axis.Ticker.FixedHeight = ImMax(axis.Ticker.FixedHeight, time ? 2*T + P : T);
+        }
+        const float tick_pad = axis.Ticker.VerticalLabels ? axis.Ticker.FixedHeight + P
+                                                         : ImMax(T, axis.Ticker.MaxSize.y) + P + (time ? T + P : 0);
+        if (ins && ticks && !axis.Ticker.VerticalLabels)
+            inside_height += (axis.HasTickMarks() ? gp.Style.MajorTickLen.x : P) + tick_pad - P;
         if (opp) {
             if (count_T++ > 0)
                 pad_T += K + P;
@@ -1828,7 +2021,7 @@ void PadAndDatumAxesX(ImPlotPlot& plot, float& pad_T, float& pad_B, int innermos
                 pad_T += label_size.y + P;
             }
             if (ticks && !ins)
-                pad_T += ImMax(T, axis.Ticker.MaxSize.y) + P + (time ? T + P : 0);
+                pad_T += tick_pad;
             // fix ins axis rect overlapping plot title if no label is present and there are no other axes above
             if (ins && !label && count_T == 1 && plot.HasTitle())
                 pad_T += K + P;
@@ -1844,17 +2037,86 @@ void PadAndDatumAxesX(ImPlotPlot& plot, float& pad_T, float& pad_B, int innermos
                 pad_B += label_size.y + P;
             }
             if (ticks && !ins)
-                pad_B += ImMax(T, axis.Ticker.MaxSize.y) + P + (time ? T + P : 0);
+                pad_B += tick_pad;
             axis.Datum1 = plot.CanvasRect.Max.y - pad_B;
             axis.Datum2 = last_B;
             last_B = axis.Datum1;
         }
     }
 
-    if (align) {
-        count_T = count_B = 0;
-        float delta_T, delta_B;
+    ImVec2 local(pad_T, pad_B);
+    float delta_T = 0, delta_B = 0;
+    if (align)
         align->Update(pad_T,pad_B,delta_T,delta_B);
+    // The first pass only needs fixed margins. The second knows the Y labels
+    // and the exact X span, including padding from the other plots.
+    if (!final_pass)
+        return;
+    plot.PlotRect.Min.y = plot.CanvasRect.Min.y + pad_T;
+    plot.PlotRect.Max.y = plot.CanvasRect.Max.y - pad_B;
+    if (!vertical_axes && !align)
+        return;
+    const float fixed_height = plot.CanvasRect.GetHeight() - pad_T - pad_B;
+    float min_height = ImMax(T + tick_height, inside_height);
+    if (vertical_axes || align->Margins.Active() || align->NextMargins.Active())
+        min_height = ImMax(min_height, MinimumPlotHeightY(plot, false));
+    else
+        gp.PendingPlots.push_back({plot.ID, align});
+    if (align) {
+        align->NextMargins.MinHeight = ImMax(align->NextMargins.MinHeight, min_height);
+        min_height = ImMax(min_height, align->Margins.MinHeight);
+    }
+    const float limit = plot.CanvasRect.GetHeight() - ImMin(min_height, fixed_height);
+    if (align) {
+        // Prefer the bottom labels if opposing margins cannot coexist.
+        pad_B = ImMax(pad_B, align->Margins.Fit(1, limit - pad_T));
+        pad_T = ImMax(pad_T, align->Margins.Fit(0, limit - pad_B));
+    }
+    if (vertical_axes) {
+        ImVec2 full = local;
+        ImVec2 extra(0,0);
+        for (int i = IMPLOT_NUM_X_AXES; i-- > 0;) {
+            ImPlotAxis& axis = plot.XAxis(i);
+            if (!axis.Enabled)
+                continue;
+            const bool opp = axis.IsOpposite();
+            const int side = opp ? 0 : 1;
+            axis.Datum2 += opp ? extra.x : -extra.y;
+            if (vertical_axes & (1 << i)) {
+                float& pad = opp ? pad_T : pad_B;
+                const float other = opp ? pad_B : pad_T;
+                const float fixed = axis.Ticker.FixedHeight;
+                const float compact = CompactTickHeight(axis, plot.CanvasRect);
+                const float available = ImMax(compact, limit - other - local[side] + fixed);
+                const float wanted = SizeVerticalTickLabels(axis, plot.AxesRect, P, available);
+                if (wanted > compact)
+                    full[side] += wanted - fixed;
+                const float added = axis.Ticker.MaxSize.y > compact ? axis.Ticker.MaxSize.y - fixed : 0;
+                extra[side] += added;
+                local[side] += added;
+                pad = ImMax(pad, local[side]);
+                if (align) {
+                    align->NextMargins.Full[side] = ImMax(align->NextMargins.Full[side], full[side]);
+                    align->NextMargins.Used[side] = ImMax(align->NextMargins.Used[side], local[side]);
+                }
+            }
+            axis.Datum1 += opp ? extra.x : -extra.y;
+        }
+    }
+
+    const float height = plot.CanvasRect.GetHeight() - pad_T - pad_B;
+    if (height < fixed_height) {
+        for (int i = 0; i < IMPLOT_NUM_Y_AXES; ++i) {
+            ImPlotTicker& ticker = plot.YAxis(i).Ticker;
+            if (ticker.FirstMajorIdx >= 0 && ticker.FullLabelHeight > height)
+                PruneLinearTickLabels(ticker, 0, ticker.FirstMajorIdx);
+        }
+    }
+
+    if (align) {
+        delta_T = pad_T - local.x;
+        delta_B = pad_B - local.y;
+        count_T = count_B = 0;
         for (int i = IMPLOT_NUM_X_AXES; i-- > 0;) {
             ImPlotAxis& axis = plot.XAxis(i);
             if (!axis.Enabled)
@@ -2672,6 +2934,7 @@ void SetupFinish() {
     for (int i = 0; i < ImAxis_COUNT; ++i) {
         ImPlotAxis& axis = plot.Axes[i];
         if (axis.Enabled) {
+            axis.Ticker.VerticalLabels = !axis.Vertical && axis.HasTickLabels() && ImHasFlag(axis.Flags, ImPlotAxisFlags_VerticalLabels);
             axis.Constrain();
             if (!plot.Initialized && axis.CanInitFit())
                 plot.FitThisFrame = axis.FitThisFrame = true;
@@ -2756,7 +3019,7 @@ void SetupFinish() {
 
     // (1) calc addition top padding and bot padding
     FindInnermostAxesX(plot, innermost_top, innermost_bot);
-    PadAndDatumAxesX(plot,pad_top,pad_bot,innermost_top,innermost_bot,gp.CurrentAlignmentH);
+    PadAndDatumAxesX(plot,pad_top,pad_bot,innermost_top,innermost_bot,gp.CurrentAlignmentH,false);
 
     const float plot_height = plot.CanvasRect.GetHeight() - pad_top - pad_bot;
 
@@ -2773,6 +3036,8 @@ void SetupFinish() {
     PadAndDatumAxesY(plot,pad_left,pad_right,innermost_left,innermost_right,gp.CurrentAlignmentV);
 
     const float plot_width = plot.CanvasRect.GetWidth() - pad_left - pad_right;
+    plot.PlotRect.Min.x = plot.CanvasRect.Min.x + pad_left;
+    plot.PlotRect.Max.x = plot.CanvasRect.Max.x - pad_right;
 
     // (4) get x ticks
     for (int i = 0; i < IMPLOT_NUM_X_AXES; i++) {
@@ -2780,6 +3045,9 @@ void SetupFinish() {
         if (axis.WillRender() && axis.ShowDefaultTicks && plot_width > 0) {
             axis.Locator(axis.Ticker, axis.Range, plot_width, false, axis.Formatter, axis.FormatterData);
         }
+        axis.PixelMin = axis.IsInverted() ? plot.PlotRect.Max.x : plot.PlotRect.Min.x;
+        axis.PixelMax = axis.IsInverted() ? plot.PlotRect.Min.x : plot.PlotRect.Max.x;
+        axis.UpdateTransformCache();
     }
 
     // (4.5) recalc padding now that we have actual X-axis tick labels (handles multi-line labels)
@@ -2787,14 +3055,17 @@ void SetupFinish() {
     const float title_pad = (title_size.x > 0) ? (title_size.y + gp.Style.LabelPadding.y) : 0.0f;
     pad_top = title_pad;
     pad_bot = 0;
-    PadAndDatumAxesX(plot,pad_top,pad_bot,innermost_top,innermost_bot,gp.CurrentAlignmentH);
+    PadAndDatumAxesX(plot,pad_top,pad_bot,innermost_top,innermost_bot,gp.CurrentAlignmentH,true);
     // Update AxesRect to account for title padding (was done in step 0)
     if (title_size.x > 0) {
         plot.AxesRect.Min.y = plot.FrameRect.Min.y + gp.Style.PlotPadding.y + title_pad;
     }
 
     // (5) calc plot bb
-    plot.PlotRect = ImRect(plot.CanvasRect.Min + ImVec2(pad_left, pad_top), plot.CanvasRect.Max - ImVec2(pad_right, pad_bot));
+    const ImRect original = plot.PlotRect;
+    plot.PlotRect.Min.y = plot.CanvasRect.Min.y + pad_top;
+    plot.PlotRect.Max.y = plot.CanvasRect.Max.y - pad_bot;
+    const bool shortened = plot.PlotRect.GetHeight() < original.GetHeight();
 
     // HOVER------------------------------------------------------------
 
@@ -2803,9 +3074,6 @@ void SetupFinish() {
         ImPlotAxis& xax = plot.XAxis(i);
         xax.HoverRect   = ImRect(ImVec2(plot.PlotRect.Min.x, ImMin(xax.Datum1,xax.Datum2)),
                                  ImVec2(plot.PlotRect.Max.x, ImMax(xax.Datum1,xax.Datum2)));
-        xax.PixelMin    = xax.IsInverted() ? plot.PlotRect.Max.x : plot.PlotRect.Min.x;
-        xax.PixelMax    = xax.IsInverted() ? plot.PlotRect.Min.x : plot.PlotRect.Max.x;
-        xax.UpdateTransformCache();
     }
 
     for (int i = 0; i < IMPLOT_NUM_Y_AXES; ++i) {
@@ -2864,7 +3132,8 @@ void SetupFinish() {
         if (axis.WillRender()) {
             for (int t = 0; t < axis.Ticker.TickCount(); t++) {
                 ImPlotTick& tk = axis.Ticker.Ticks[t];
-                tk.PixelPos = IM_ROUND(axis.PlotToPixels(tk.PlotPos));
+                float* unit = (gp.CurrentAlignmentH || shortened) && axis.Vertical ? &tk.UnitPos : nullptr;
+                tk.PixelPos = IM_ROUND(axis.PlotToPixels(tk.PlotPos, unit));
             }
         }
     }
@@ -2884,6 +3153,7 @@ void SetupFinish() {
     // rects of the inside x tick labels drawn below, so inside y tick labels can skip the ones they overlap
     ImVector<ImRect>& x_inside_label_rects = gp.TempRect1;
     x_inside_label_rects.resize(0);
+    int vertical_inside_end = 0;
 
     // render x axis button, label, tick labels
     for (int i = 0; i < IMPLOT_NUM_X_AXES; i++) {
@@ -2902,34 +3172,54 @@ void SetupFinish() {
         const ImPlotTicker& tkr = ax.Ticker;
         const bool opp = ax.IsOpposite();
         const bool ins = ax.HasTickLabelsInside() && IsInnermostAxis(i, opp, innermost_bot, innermost_top);
+        // Inside labels can use the final plot height past the inward tick marks.
+        float label_pad = ins && ax.HasTickMarks() ? gp.Style.MajorTickLen.x : gp.Style.LabelPadding.y;
+        if (tkr.VerticalLabels && !ins && tkr.MaxSize.y <= CompactTickHeight(ax, plot.CanvasRect))
+            label_pad -= ImMin(tkr.MaxSize.y - tkr.FixedHeight, ImMax(0.0f, label_pad - gp.Style.PlotBorderSize));
+        if (ins && tkr.VerticalLabels)
+            SizeVerticalTickLabels(ax, plot.PlotRect, gp.Style.LabelPadding.y, plot.PlotRect.GetHeight() - label_pad);
+        const float level_pad = (tkr.VerticalLabels ? tkr.FirstLevelHeight : txt_height) + gp.Style.LabelPadding.y;
         if (ax.HasLabel()) {
             const char* label        = plot.GetAxisLabel(ax);
             const ImVec2 label_size  = ImGui::CalcTextSize(label);
-            const float label_offset = (ax.HasTickLabels() && !ins ? tkr.MaxSize.y + gp.Style.LabelPadding.y
-                                                                   + (tkr.Levels - 1) * (txt_height + gp.Style.LabelPadding.y) : 0.0f)
-                                     + gp.Style.LabelPadding.y;
+            const float tick_pad     = tkr.MaxSize.y + label_pad + (tkr.VerticalLabels ? 0 : (tkr.Levels - 1) * level_pad);
+            const float label_offset = (ax.HasTickLabels() && !ins ? tick_pad : 0.0f) + gp.Style.LabelPadding.y;
             const ImVec2 label_pos(plot.PlotRect.GetCenter().x - label_size.x * 0.5f,
                                    opp ? ax.Datum1 - label_offset - label_size.y : ax.Datum1 + label_offset);
             DrawList.AddText(label_pos, ax.ColorTxt, label);
         }
         if (ax.HasTickLabels()) {
             const bool labels_opp = opp ^ ins;
-            // inside labels start past the tick marks, which are drawn inward from the plot edge
-            const float label_pad = ins && ax.HasTickMarks() ? gp.Style.MajorTickLen.x : gp.Style.LabelPadding.y;
-            const float level_pad = txt_height + gp.Style.LabelPadding.y;
+            const int rect_begin = x_inside_label_rects.Size;
             for (int j = 0; j < tkr.TickCount(); ++j) {
                 const ImPlotTick& tk = tkr.Ticks[j];
-                const float pad   = label_pad + (labels_opp ? tk.LabelSize.y : 0) + (tk.Level * level_pad);
+                const ImVec2 size = tkr.VerticalLabels ? ImVec2(tk.LabelSize.y, tk.LabelSize.x) : tk.LabelSize;
+                const float pad   = label_pad + (labels_opp ? size.y : 0) + (tk.Level * level_pad);
                 const float datum = ax.Datum1 + pad * (labels_opp ? -1.0f : 1.0f);
-                if (tk.ShowLabel && tk.PixelPos >= plot.PlotRect.Min.x - 1 && tk.PixelPos <= plot.PlotRect.Max.x + 1) {
-                    ImVec2 start(tk.PixelPos - 0.5f * tk.LabelSize.x, datum);
-                    // keep inside labels within the plot, shifting the ones at the ends along the axis
-                    if (ins) {
-                        start.x = ImMax(plot.PlotRect.Min.x, ImMin(start.x, plot.PlotRect.Max.x - tk.LabelSize.x));
-                        x_inside_label_rects.push_back(ImRect(start, start + tk.LabelSize));
+                if (tk.ShowLabel && TickLabelVisible(tk.PixelPos, plot.PlotRect.Min.x, plot.PlotRect.Max.x)) {
+                    ImVec2 start(tk.PixelPos - 0.5f * size.x, datum);
+                    if (ins || tkr.VerticalLabels) {
+                        const ImRect& bounds = ins ? plot.PlotRect : plot.AxesRect;
+                        start.x = TickLabelLeft(tk.PixelPos, size.x, bounds);
+                        const ImRect rect(start, start + size);
+                        if (tkr.VerticalLabels || vertical_inside_end > 0) {
+                            const int rect_end = tkr.VerticalLabels ? x_inside_label_rects.Size : vertical_inside_end;
+                            if ((tkr.VerticalLabels && !bounds.Contains(rect)) || TickLabelOverlaps(rect, x_inside_label_rects, ins ? 0 : rect_begin, rect_end))
+                                continue;
+                        }
+                        x_inside_label_rects.push_back(rect);
                     }
-                    DrawList.AddText(start, ax.ColorTxt, tkr.GetText(j));
+                    if (tkr.VerticalLabels)
+                        AddVerticalTickLabel(&DrawList, ImVec2(start.x, start.y + size.y), ax.ColorTxt, tkr.GetText(j));
+                    else
+                        DrawList.AddText(start, ax.ColorTxt, tkr.GetText(j));
                 }
+            }
+            if (tkr.VerticalLabels) {
+                if (ins)
+                    vertical_inside_end = x_inside_label_rects.Size;
+                else
+                    x_inside_label_rects.shrink(rect_begin);
             }
         }
     }
@@ -2967,7 +3257,11 @@ void SetupFinish() {
                 const ImPlotTick& tk = tkr.Ticks[j];
                 const float pad   = label_pad + (labels_opp ? 0 : tk.LabelSize.x);
                 const float datum = ax.Datum1 + pad * (labels_opp ? 1.0f : -1.0f);
-                if (tk.ShowLabel && tk.PixelPos >= plot.PlotRect.Min.y - 1 && tk.PixelPos <= plot.PlotRect.Max.y + 1) {
+                if (!tk.ShowLabel)
+                    continue;
+                const float pixel = shortened && (tk.UnitPos < 0 || tk.UnitPos > 1)
+                                  ? ProjectTickY(ax, original, tk.PlotPos) : tk.PixelPos;
+                if (TickLabelVisible(pixel, original.Min.y, original.Max.y)) {
                     ImVec2 start(datum, tk.PixelPos - 0.5f * tk.LabelSize.y);
                     bool hidden = false;
                     if (ins) {
@@ -3719,6 +4013,7 @@ void EndSubplots() {
     ImPlotSubplot& subplot = *gp.CurrentSubplot;
     const ImGuiIO& IO  = ImGui::GetIO();
     // set alignments
+    FinishVerticalMargins(gp);
     for (int r = 0; r < subplot.Rows; ++r)
         subplot.RowAlignmentData[r].End();
     for (int c = 0; c < subplot.Cols; ++c)
@@ -4570,6 +4865,7 @@ void EndAlignedPlots() {
     ImPlotContext& gp = *GImPlot;
     IM_ASSERT_USER_ERROR(gp.CurrentAlignmentH != nullptr || gp.CurrentAlignmentV != nullptr, "Mismatched BeginAlignedPlots()/EndAlignedPlots()!");
     ImPlotAlignmentData* alignment = gp.CurrentAlignmentH != nullptr ? gp.CurrentAlignmentH : (gp.CurrentAlignmentV != nullptr ? gp.CurrentAlignmentV : nullptr);
+    FinishVerticalMargins(gp);
     if (alignment)
         alignment->End();
     ResetCtxForNextAlignedPlots(GImPlot);

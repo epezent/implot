@@ -2653,6 +2653,9 @@ void Demo_TickLabels()  {
     ImGui::SameLine();
     ImGui::TextDisabled("(only the innermost axis on each side: X1, Y1 and Y2, not Y3)");
     const ImPlotAxisFlags inside = labels_inside ? ImPlotAxisFlags_TickLabelsInside : ImPlotAxisFlags_None;
+    static bool vertical_labels = false;
+    ImGui::Checkbox("Vertical X Tick Labels", &vertical_labels);
+    const ImPlotAxisFlags x_flags = inside | (vertical_labels ? ImPlotAxisFlags_VerticalLabels : ImPlotAxisFlags_None);
     const double pi = 3.14;
     const char* pi_str[] = {"PI"};
     static double yticks[] = {100,300,700,900};
@@ -2660,7 +2663,7 @@ void Demo_TickLabels()  {
     static double yticks_aux[] = {0.2,0.4,0.6};
     static const char* ylabels_aux[] = {"A","B","C","D","E","F"};
     if (ImPlot::BeginPlot("##Ticks")) {
-        ImPlot::SetupAxes(nullptr, nullptr, inside, inside);
+        ImPlot::SetupAxes(nullptr, nullptr, x_flags, inside);
         ImPlot::SetupAxesLimits(2.5,5,0,1000);
         ImPlot::SetupAxis(ImAxis_Y2, nullptr, ImPlotAxisFlags_AuxDefault | inside);
         ImPlot::SetupAxis(ImAxis_Y3, nullptr, ImPlotAxisFlags_AuxDefault | inside);
