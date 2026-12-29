@@ -2938,7 +2938,7 @@ double PlotHistogram2D(const char* label_id, const T* xs, const T* ys, int count
         return 0;
 
     if (range.X.Min == 0 && range.X.Max == 0) {
-        ImMinMaxIndexer(indexer_x, count, &range.X.Min, &range.X.Min);
+        ImMinMaxIndexer(indexer_x, count, &range.X.Min, &range.X.Max);
     }
     if (range.Y.Min == 0 && range.Y.Max == 0) {
         ImMinMaxIndexer(indexer_y, count, &range.Y.Min, &range.Y.Max);
