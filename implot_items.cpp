@@ -2969,7 +2969,7 @@ double PlotHistogram2D(const char* label_id, const T* xs, const T* ys, int count
         if (range.Contains(indexer_x[i], indexer_y[i])) {
             const int xb = ImClamp( (int)((indexer_x[i] - range.X.Min) / width)  , 0, x_bins - 1);
             const int yb = ImClamp( (int)((indexer_y[i] - range.Y.Min) / height) , 0, y_bins - 1);
-            const int b  = yb * x_bins + xb;
+            const int b  = col_maj ? xb * y_bins + yb : yb * x_bins + xb;
             bin_counts[b] += 1.0;
             if (bin_counts[b] > max_count)
                 max_count = bin_counts[b];
