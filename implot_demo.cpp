@@ -21,7 +21,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-// ImPlot v1.1 WIP
+// ImPlot v1.2 WIP
 
 // We define this so that the demo does not accidentally use deprecated API
 #ifndef IMPLOT_DISABLE_OBSOLETE_FUNCTIONS
@@ -35,12 +35,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
-
-// Clang warnings with -Weverything
-#if defined(__clang__)
-#pragma clang diagnostic ignored "-Wdeprecated-enum-enum-conversion" // warning: bitwise operation between different enumeration types ('XXXFlags_' and 'XXXFlagsPrivate_') is deprecated
-#pragma clang diagnostic ignored "-Wenum-enum-conversion" // warning: bitwise operation between different enumeration types ('XXXFlags_' and 'XXXFlagsPrivate_') is deprecated
-#endif
 
 #ifdef _MSC_VER
 #define sprintf sprintf_s
@@ -768,9 +762,16 @@ void Demo_StemPlots() {
 void Demo_InfiniteLines() {
     IMGUI_DEMO_MARKER("Plots/Infinite Lines");
     static double vals[] = {0.25, 0.5, 0.75};
+    static const char* labels[] = {"x = 0.25", "x = 0.50", "x = 0.75"};
+    ImGui::BulletText("Toggle \"Vertical\" in the legend: its text labels hide with it.");
     if (ImPlot::BeginPlot("##Infinite")) {
         ImPlot::SetupAxes(nullptr,nullptr,ImPlotAxisFlags_NoInitialFit,ImPlotAxisFlags_NoInitialFit);
         ImPlot::PlotInfLines("Vertical",vals,3);
+        // PlotText is not a legend item, so skip it when its lines are hidden
+        if (!ImPlot::IsLastItemHidden()) {
+            for (int i = 0; i < 3; ++i)
+                ImPlot::PlotText(labels[i],vals[i],0.9,ImVec2(36,0),{ImPlotProp_Flags, ImPlotItemFlags_NoFit});
+        }
         ImPlot::PlotInfLines("Horizontal",vals,3,{ImPlotProp_Flags, ImPlotInfLinesFlags_Horizontal});
         ImPlot::EndPlot();
     }
@@ -1296,7 +1297,7 @@ IMPLOT_DEMO_TYPE_GATED(Demo_PerIndexColors_ColorfulBars_) {
         // Colormap colors for Horizontal
         float t = i / 9.0f;
         ImVec4 color = ImPlot::SampleColormap(t, ImPlotColormap_Viridis);
-        colors_bars_h[i] = ImGui::GetColorU32(color);
+        colors_bars_h[i] = ImGui::ColorConvertFloat4ToU32(color);
     }
 
     if (ImPlot::BeginPlot("Colorful Bar Plot")) {
@@ -1332,7 +1333,7 @@ void Demo_PerIndexColors() {
         // Colormap colors for g(x)
         float t = i / 19.0f;
         ImVec4 color = ImPlot::SampleColormap(t, ImPlotColormap_Viridis);
-        colors2[i] = ImGui::GetColorU32(color);
+        colors2[i] = ImGui::ColorConvertFloat4ToU32(color);
     }
     if (ImPlot::BeginPlot("Colorful Lines")) {
         ImPlot::SetupAxes("x","y");
@@ -1368,7 +1369,7 @@ void Demo_PerIndexColors() {
         // Colormap colors for Overlapping
         float t = i / 1000.0f;
         ImVec4 color = ImPlot::SampleColormap(t, ImPlotColormap_Viridis);
-        colors_shaded2[i] = ImGui::GetColorU32(color);
+        colors_shaded2[i] = ImGui::ColorConvertFloat4ToU32(color);
     }
     static ImPlotSpec spec_shaded(ImPlotProp_FillAlpha, 0.25f);
 
@@ -1418,7 +1419,7 @@ void Demo_PerIndexColors() {
         // Colormap colors (Viridis)
         float t = i / 49.0f;
         ImVec4 color = ImPlot::SampleColormap(t, ImPlotColormap_Viridis);
-        colors_scatter2[i] = ImGui::GetColorU32(color);
+        colors_scatter2[i] = ImGui::ColorConvertFloat4ToU32(color);
         // Random sizes between 2 and 6
         sizes_scatter2[i] = 2.0f + 4.0f * ((float)rand() / (float)RAND_MAX);
     }
@@ -1458,7 +1459,7 @@ void Demo_PerIndexColors() {
         // Colormap colors for Data 2
         float t = i / 19.0f;
         ImVec4 color = ImPlot::SampleColormap(t, ImPlotColormap_Viridis);
-        colors2_bubble[i] = ImGui::GetColorU32(color);
+        colors2_bubble[i] = ImGui::ColorConvertFloat4ToU32(color);
     }
 
     if (ImPlot::BeginPlot("Colorful Bubbles", ImVec2(-1,0), ImPlotFlags_Equal)) {
@@ -1490,7 +1491,7 @@ void Demo_PerIndexColors() {
         // Colormap colors for Pre Step
         float t = i / 20.0f;
         ImVec4 color = ImPlot::SampleColormap(t, ImPlotColormap_Viridis);
-        colors2_stairs[i] = ImGui::GetColorU32(color);
+        colors2_stairs[i] = ImGui::ColorConvertFloat4ToU32(color);
     }
     static ImPlotStairsFlags flags_stairs = 0;
     CHECKBOX_FLAG(flags_stairs, ImPlotStairsFlags_Shaded);
@@ -1546,7 +1547,7 @@ void Demo_PerIndexColors() {
         // Colormap colors for Stems 2
         float t = i / 50.0f;
         ImVec4 color = ImPlot::SampleColormap(t, ImPlotColormap_Viridis);
-        colors2_stems[i] = ImGui::GetColorU32(color);
+        colors2_stems[i] = ImGui::ColorConvertFloat4ToU32(color);
     }
 
     if (ImPlot::BeginPlot("Colorful Stem Plots")) {
@@ -1584,7 +1585,7 @@ void Demo_PerIndexColors() {
             vals2[i] = 1.0 + i * 1.0;
             float t = i / 7.0f;
             ImVec4 color = ImPlot::SampleColormap(t, ImPlotColormap_Jet);
-            colors_infline_rainbow[i] = ImGui::GetColorU32(color);
+            colors_infline_rainbow[i] = ImGui::ColorConvertFloat4ToU32(color);
         }
         ImPlot::PlotInfLines("Rainbow Horizontal", vals2, 8, {
             ImPlotProp_LineColors, colors_infline_rainbow,
@@ -1598,7 +1599,7 @@ void Demo_PerIndexColors() {
             vals3[i] = 1.5 + i * 1.5;
             float t = i / 5.0f;
             ImVec4 color = ImPlot::SampleColormap(t, ImPlotColormap_Plasma);
-            colors_infline_viridis[i] = ImGui::GetColorU32(color);
+            colors_infline_viridis[i] = ImGui::ColorConvertFloat4ToU32(color);
         }
         ImPlot::PlotInfLines("Plasma Vertical", vals3, 6, {
             ImPlotProp_LineColors, colors_infline_viridis,
@@ -2062,7 +2063,8 @@ void Demo_DragPoints() {
     static ImPlotDragToolFlags flags = ImPlotDragToolFlags_None;
     ImGui::CheckboxFlags("NoCursors", (unsigned int*)&flags, ImPlotDragToolFlags_NoCursors); ImGui::SameLine();
     ImGui::CheckboxFlags("NoFit", (unsigned int*)&flags, ImPlotDragToolFlags_NoFit); ImGui::SameLine();
-    ImGui::CheckboxFlags("NoInput", (unsigned int*)&flags, ImPlotDragToolFlags_NoInputs);
+    ImGui::CheckboxFlags("NoInput", (unsigned int*)&flags, ImPlotDragToolFlags_NoInputs); ImGui::SameLine();
+    ImGui::CheckboxFlags("NoMove", (unsigned int*)&flags, ImPlotDragToolFlags_NoMove);
     ImPlotAxisFlags ax_flags = ImPlotAxisFlags_NoTickLabels | ImPlotAxisFlags_NoTickMarks;
     bool clicked[4] = {false, false, false, false};
     bool hovered[4] = {false, false, false, false};
@@ -2124,7 +2126,8 @@ void Demo_DragLines() {
     static ImPlotDragToolFlags flags = ImPlotDragToolFlags_None;
     ImGui::CheckboxFlags("NoCursors", (unsigned int*)&flags, ImPlotDragToolFlags_NoCursors); ImGui::SameLine();
     ImGui::CheckboxFlags("NoFit", (unsigned int*)&flags, ImPlotDragToolFlags_NoFit); ImGui::SameLine();
-    ImGui::CheckboxFlags("NoInput", (unsigned int*)&flags, ImPlotDragToolFlags_NoInputs);
+    ImGui::CheckboxFlags("NoInput", (unsigned int*)&flags, ImPlotDragToolFlags_NoInputs); ImGui::SameLine();
+    ImGui::CheckboxFlags("NoMove", (unsigned int*)&flags, ImPlotDragToolFlags_NoMove);
     if (ImPlot::BeginPlot("##lines",ImVec2(-1,0))) {
         ImPlot::SetupAxesLimits(0,1,0,1);
         ImPlot::DragLineX(0,&x1,ImVec4(1,1,1,1),1,flags);
@@ -2170,7 +2173,9 @@ void Demo_DragRects() {
     static ImPlotDragToolFlags flags = ImPlotDragToolFlags_None;
     ImGui::CheckboxFlags("NoCursors", (unsigned int*)&flags, ImPlotDragToolFlags_NoCursors); ImGui::SameLine();
     ImGui::CheckboxFlags("NoFit", (unsigned int*)&flags, ImPlotDragToolFlags_NoFit); ImGui::SameLine();
-    ImGui::CheckboxFlags("NoInput", (unsigned int*)&flags, ImPlotDragToolFlags_NoInputs);
+    ImGui::CheckboxFlags("NoInput", (unsigned int*)&flags, ImPlotDragToolFlags_NoInputs); ImGui::SameLine();
+    ImGui::CheckboxFlags("NoMove", (unsigned int*)&flags, ImPlotDragToolFlags_NoMove); ImGui::SameLine();
+    ImGui::CheckboxFlags("NoResize", (unsigned int*)&flags, ImPlotDragToolFlags_NoResize);
 
     if (ImPlot::BeginPlot("##Main",ImVec2(-1,ImGui::GetTextLineHeight()*10))) {
         ImPlot::SetupAxes(nullptr,nullptr,ImPlotAxisFlags_NoTickLabels,ImPlotAxisFlags_NoTickLabels);
@@ -2581,7 +2586,7 @@ void Demo_ItemStylingAndSpec() {
         spec.Marker = ImPlotMarker_Square;
         spec.MarkerSize = 6;
         spec.Stride = sizeof(ImVec2);
-        spec.Flags = ImPlotItemFlags_NoLegend | ImPlotLineFlags_Shaded;
+        spec.Flags = (ImPlotItemFlags)ImPlotItemFlags_NoLegend | ImPlotLineFlags_Shaded;
         ImPlot::PlotLine("Line 1", &data1[0].x, &data1[0].y, 20, spec);
 
         // 2. Inline using ImPlotProp,value pairs (order does NOT matter):
@@ -2593,7 +2598,7 @@ void Demo_ItemStylingAndSpec() {
             ImPlotProp_Marker, ImPlotMarker_Diamond,
             ImPlotProp_Size, 6,
             ImPlotProp_Stride, sizeof(ImVec2),
-            ImPlotProp_Flags, ImPlotItemFlags_NoLegend | ImPlotLineFlags_Shaded
+            ImPlotProp_Flags, (ImPlotItemFlags)ImPlotItemFlags_NoLegend | ImPlotLineFlags_Shaded
         });
 
         ImPlot::EndPlot();
@@ -2701,6 +2706,11 @@ void Demo_TickLabels()  {
         ImGui::SameLine();
         ImGui::Checkbox("Show Custom Labels", &custom_labels);
     }
+    static bool labels_inside = false;
+    ImGui::Checkbox("Labels Inside", &labels_inside);
+    ImGui::SameLine();
+    ImGui::TextDisabled("(only the innermost axis on each side: X1, Y1 and Y2, not Y3)");
+    const ImPlotAxisFlags inside = labels_inside ? ImPlotAxisFlags_TickLabelsInside : ImPlotAxisFlags_None;
     const double pi = 3.14;
     const char* pi_str[] = {"PI"};
     static double yticks[] = {100,300,700,900};
@@ -2708,9 +2718,10 @@ void Demo_TickLabels()  {
     static double yticks_aux[] = {0.2,0.4,0.6};
     static const char* ylabels_aux[] = {"A","B","C","D","E","F"};
     if (ImPlot::BeginPlot("##Ticks")) {
+        ImPlot::SetupAxes(nullptr, nullptr, inside, inside);
         ImPlot::SetupAxesLimits(2.5,5,0,1000);
-        ImPlot::SetupAxis(ImAxis_Y2, nullptr, ImPlotAxisFlags_AuxDefault);
-        ImPlot::SetupAxis(ImAxis_Y3, nullptr, ImPlotAxisFlags_AuxDefault);
+        ImPlot::SetupAxis(ImAxis_Y2, nullptr, ImPlotAxisFlags_AuxDefault | inside);
+        ImPlot::SetupAxis(ImAxis_Y3, nullptr, ImPlotAxisFlags_AuxDefault | inside);
         if (custom_fmt) {
             ImPlot::SetupAxisFormat(ImAxis_X1, "%g ms");
             ImPlot::SetupAxisFormat(ImAxis_Y1, MetricFormatter, (void*)"Hz");
@@ -2767,8 +2778,8 @@ void Demo_CustomRendering() {
         ImVec2 rmin = ImPlot::PlotToPixels(ImPlotPoint(0.25f, 0.75f));
         ImVec2 rmax = ImPlot::PlotToPixels(ImPlotPoint(0.75f, 0.25f));
         ImPlot::PushPlotClipRect();
-        ImPlot::GetPlotDrawList()->AddCircleFilled(cntr,20,IM_COL32(255,255,0,255),20);
-        ImPlot::GetPlotDrawList()->AddRect(rmin, rmax, IM_COL32(128,0,255,255));
+        ImPlot::GetPlotDrawList()->AddCircleFilled(cntr,20,ImGui::GetColorU32(IM_COL32(255,255,0,255)),20);
+        ImPlot::GetPlotDrawList()->AddRect(rmin, rmax, ImGui::GetColorU32(IM_COL32(128,0,255,255)));
         ImPlot::PopPlotClipRect();
         ImPlot::EndPlot();
     }
@@ -3169,7 +3180,7 @@ void PlotCandlestick(const char* label_id, const double* xs, const double* opens
         float  tool_t       = ImPlot::GetPlotPos().y;
         float  tool_b       = tool_t + ImPlot::GetPlotSize().y;
         ImPlot::PushPlotClipRect();
-        draw_list->AddRectFilled(ImVec2(tool_l, tool_t), ImVec2(tool_r, tool_b), IM_COL32(128,128,128,64));
+        draw_list->AddRectFilled(ImVec2(tool_l, tool_t), ImVec2(tool_r, tool_b), ImGui::GetColorU32(IM_COL32(128,128,128,64)));
         ImPlot::PopPlotClipRect();
         // find mouse location index
         int idx = BinarySearch(xs, 0, count - 1, mouse.x);
@@ -3204,7 +3215,7 @@ void PlotCandlestick(const char* label_id, const double* xs, const double* opens
             ImVec2 close_pos = ImPlot::PlotToPixels(xs[i] + half_width, closes[i]);
             ImU32 color      = ImGui::GetColorU32(opens[i] > closes[i] ? bearCol : bullCol);
             ImPlot::AddLineV(draw_list, (float)xs[i], (float)lows[i], (float)highs[i], color);
-            draw_list->AddRectFilled(open_pos, close_pos, color);
+            draw_list->AddRectFilled(ImMin(open_pos, close_pos), ImMax(open_pos, close_pos), color);
         }
 
         // end plot item
